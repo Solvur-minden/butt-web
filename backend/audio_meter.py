@@ -180,7 +180,8 @@ class AudioMeter:
         idx, info = self._resolve_device()
         channels = max(1, min(self.s.audio_channels, int(info["max_input_channels"])))
         samplerate = self.s.audio_samplerate or int(info["default_samplerate"] or 48000)
-        blocksize = self.s.audio_blocksize or max(64, int(samplerate / 120))
+        # ~20 ms Blöcke (50/s) reichen für 40 Hz Anzeige und belasten PipeWire nicht
+        blocksize = self.s.audio_blocksize or max(256, int(samplerate / 50))
 
         with self._lock:
             self._channels = channels
@@ -194,7 +195,7 @@ class AudioMeter:
             samplerate=samplerate,
             blocksize=blocksize,
             dtype="float32",
-            latency="low",
+            latency=0.08,
             callback=self._callback,
         )
         try:

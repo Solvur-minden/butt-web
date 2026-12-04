@@ -93,6 +93,25 @@ step "3/6  Audio einrichten"
 sudo loginctl enable-linger "$RUN_USER"
 ok "PipeWire läuft auch ohne Desktop-Anmeldung"
 
+# PipeWire nie mit Mini-Puffern laufen lassen (sonst Aussetzer im Stream auf dem Pi 4)
+PW_CONF_DIR="$RUN_HOME/.config/pipewire/pipewire.conf.d"
+PW_CONF="$PW_CONF_DIR/50-butt-web.conf"
+PW_WANT='# Angelegt von butt-web/install.sh – stabile Puffer für Streaming auf dem Pi
+context.properties = {
+    default.clock.rate        = 48000
+    default.clock.quantum     = 1024
+    default.clock.min-quantum = 1024
+}'
+if [ "$(cat "$PW_CONF" 2>/dev/null || true)" != "$PW_WANT" ]; then
+  mkdir -p "$PW_CONF_DIR"
+  printf '%s\n' "$PW_WANT" > "$PW_CONF"
+  systemctl --user restart pipewire.service pipewire-pulse.service wireplumber.service 2>/dev/null || true
+  sleep 2
+  ok "PipeWire auf stabile Puffer (21 ms) eingestellt"
+else
+  ok "PipeWire-Puffer bereits eingestellt"
+fi
+
 # USB-Audio war bei manchen Installationen fest auf Kartenplatz 0 gelegt → Stick fällt aus
 USB_PIN_FILES=$(grep -rlsE '^[[:space:]]*options[[:space:]]+snd[-_]usb[-_]audio.*index=0' /etc/modprobe.d/ || true)
 if [ -n "$USB_PIN_FILES" ]; then
@@ -112,6 +131,18 @@ if arecord -l 2>/dev/null | grep -qi "usb"; then
   ok "USB-Eingang erkannt: $(arecord -l 2>/dev/null | grep -i usb | head -1 | sed -E 's/.*: ([^[]+)\[.*/\1/' | xargs)"
 elif [ "$NEED_REBOOT" -eq 0 ]; then
   warn "Kein USB-Eingang erkannt – ist der USB-Stick angeschlossen?"
+fi
+
+# Automatische Pegelregelung (AGC) günstiger USB-Sticks verstärkt Stille zu Rauschen
+AGC_DONE=0
+for card in $(arecord -l 2>/dev/null | grep -i usb | sed -nE 's/^card ([0-9]+):.*/\1/p' | sort -u); do
+  if amixer -c "$card" sget 'Auto Gain Control' >/dev/null 2>&1; then
+    amixer -c "$card" -q sset 'Auto Gain Control' off && AGC_DONE=1
+  fi
+done
+if [ "$AGC_DONE" -eq 1 ]; then
+  sudo alsactl store >/dev/null 2>&1 || true
+  ok "Automatische Pegelregelung des USB-Sticks ausgeschaltet"
 fi
 
 if pactl info >/dev/null 2>&1; then
@@ -190,7 +221,7 @@ if [ ! -f /etc/default/butt-web ]; then
   sed "s/__USER__/$RUN_USER/g" "$APP_DIR/deploy/butt-web.env" | sudo tee /etc/default/butt-web >/dev/null
   ok "Konfiguration angelegt: /etc/default/butt-web"
 else
-  sudo sed -i 's/^AUDIO_DEVICE=studio_capture$/AUDIO_DEVICE=pipewire/' /etc/default/butt-web
+  sudo sed -i 's/^AUDIO_DEVICE=studio_capture$/AUDIO_DEVICE=pipewire/; s/^MONITOR_LATENCY_MS=20$/MONITOR_LATENCY_MS=60/' /etc/default/butt-web
   ok "Konfiguration beibehalten: /etc/default/butt-web"
 fi
 TMP_SUDOERS="$(mktemp)"

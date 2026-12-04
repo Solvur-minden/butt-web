@@ -101,7 +101,7 @@ class Settings:
     audio_device: str | None = field(default_factory=lambda: _env("AUDIO_DEVICE"))
     audio_samplerate: int = field(default_factory=lambda: _env_int("AUDIO_SAMPLERATE", 0))  # 0 = Geräte-Default
     audio_channels: int = field(default_factory=lambda: _env_int("AUDIO_CHANNELS", 2))
-    audio_blocksize: int = field(default_factory=lambda: _env_int("AUDIO_BLOCKSIZE", 0))  # 0 = ~120 Blöcke/s
+    audio_blocksize: int = field(default_factory=lambda: _env_int("AUDIO_BLOCKSIZE", 0))  # 0 = ~50 Blöcke/s
     meter_hz: float = field(default_factory=lambda: min(60.0, max(10.0, _env_float("METER_HZ", 40.0))))
     clip_dbfs: float = field(default_factory=lambda: _env_float("METER_CLIP_DBFS", -0.3))
     # Fällt das Audio-Interface aus, werden BUTTs eigene Pegel (1 Hz) angezeigt.
@@ -113,7 +113,7 @@ class Settings:
     monitor_source: str | None = field(default_factory=lambda: _env("MONITOR_SOURCE"))
     # Leer = aus dem aktiven BUTT-Server-Profil ableiten (http://adresse:port/mount)
     monitor_stream_url: str | None = field(default_factory=lambda: _env("MONITOR_STREAM_URL"))
-    monitor_latency_ms: int = field(default_factory=lambda: max(5, _env_int("MONITOR_LATENCY_MS", 20)))
+    monitor_latency_ms: int = field(default_factory=lambda: max(20, _env_int("MONITOR_LATENCY_MS", 60)))
     monitor_default_mode: str = field(default_factory=lambda: _env("MONITOR_DEFAULT_MODE", "off") or "off")
     pactl_bin: str = field(default_factory=lambda: _env("PACTL_BIN", "pactl") or "pactl")
     ffmpeg_bin: str = field(default_factory=lambda: _env("FFMPEG_BIN", "ffmpeg") or "ffmpeg")

@@ -18,6 +18,8 @@ EnvironmentFile=-/etc/default/butt-web
 Environment=PYTHONUNBUFFERED=1
 # VU-Meter, Abhören (pactl) und Live-Wiedergabe (ffmpeg) laufen über PipeWire
 Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+# Puffer ~21 ms – kleinere Werte verursachen auf dem Pi 4 Aussetzer im Stream
+Environment=PIPEWIRE_LATENCY=1024/48000
 ExecStart=/opt/butt-web/venv/bin/python main.py
 Restart=always
 RestartSec=2

@@ -17,6 +17,8 @@ WorkingDirectory=/home/__USER__
 Environment=HOME=/home/__USER__
 # BUTT nimmt über das Gerät "pipewire" auf – dafür braucht es die PipeWire-Sitzung des Benutzers
 Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+# Puffer ~21 ms – kleinere Werte verursachen auf dem Pi 4 Aussetzer im Stream
+Environment=PIPEWIRE_LATENCY=1024/48000
 
 # BUTT ist eine FLTK-GUI-Anwendung und braucht ein Display → Xvfb (startet bei :99).
 # -p 1256 fixiert den Command-Port (sonst weicht BUTT bei Belegung auf andere Ports aus).
