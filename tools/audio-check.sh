@@ -46,7 +46,19 @@ main() {
   fi
   echo "PipeWire-Takt:  $(pw-metadata -n settings 0 2>/dev/null | grep -oE "clock\.(force-)?(rate|quantum|min-quantum|max-quantum)' value:'[0-9]+" | sed "s/' value:'/=/" | tr '\n' ' ')"
   echo "Puffer/Fehler (pw-top):"
-  timeout 6 pw-top -b -n 2 2>/dev/null | awk 'NR==1 || /butt|python|ffmpeg|alsa|loopback|S /' | tail -n 14 | sed 's/^/  /'
+  local pwtop
+  if [ -n "${AUDIO_CHECK_PWTOP_FILE:-}" ]; then pwtop="$(cat "$AUDIO_CHECK_PWTOP_FILE")"
+  else pwtop="$(timeout 6 pw-top -b -n 2 2>/dev/null || true)"; fi
+  printf '%s\n' "$pwtop" | awk '/ QUANT /{h=$0} $1 ~ /^[RC]$/ {row[$NF]=$0} END{if(h)print h; for(k in row) print row[k]}' | sed 's/^/  /'
+  # Letzter Stand je Knoten: Aussetzer (ERR) und Kanalzahl
+  printf '%s\n' "$pwtop" | awk '
+    $1 ~ /^[RC]$/ && $9 ~ /^[0-9]+$/ { err[$NF]=$9; ch[$NF]=($11 ~ /^[0-9]+$/ ? $11 : 0) }
+    END {
+      for (n in err) {
+        if (err[n] > 0) printf "  ⚠ %s Aussetzer bei %s\n", err[n], n
+        if (n ~ /butt/ && ch[n] > 2) printf "  ⚠ BUTT öffnet %s Kanäle statt 2 – erhöht die Last stark (Installer erneut ausführen)\n", ch[n]
+      }
+    }'
 
   # ------------------------------------------------------------------
   echo
@@ -114,6 +126,7 @@ PY
       if [ ! -s "$stream_file" ]; then
         echo "Stream nicht abrufbar: $(head -1 "$TMP/stream.err")"
         stream_file=""
+        show_mounts "$url"
       elif [ -s "$TMP/stream.err" ]; then
         echo "Dekodier-Warnungen: $(wc -l < "$TMP/stream.err") (z. B. $(head -1 "$TMP/stream.err" | cut -c1-80))"
       fi
@@ -126,6 +139,32 @@ PY
 }
 
 # --------------------------------------------------------------------- #
+# Bei 404: welche Mountpoints bietet der Icecast-Server tatsächlich an?
+show_mounts() {
+  local base json
+  base="$(printf '%s' "$1" | sed -E 's#^(https?://[^/]+).*#\1#')"
+  json="$(curl -fsS -m 6 "$base/status-json.xsl" 2>/dev/null || true)"
+  if [ -z "$json" ]; then
+    echo "Server-Status ($base/status-json.xsl) nicht abrufbar"
+    return
+  fi
+  echo "Laut Server aktive Streams:"
+  JSON="$json" python3 - <<'PY'
+import json, os
+try:
+    stats = json.loads(os.environ["JSON"]).get("icestats", {})
+except ValueError:
+    stats = {}
+src = stats.get("source") or []
+if isinstance(src, dict):
+    src = [src]
+if not src:
+    print("  (keine – der Server empfängt gerade keinen Stream)")
+for s in src:
+    print(f"  - {s.get('listenurl', '?')}  ({s.get('listeners', '?')} Hörer)")
+PY
+}
+
 # Messwert aus ffmpeg astats (Abschnitt "Overall") lesen
 astat() { # astat DATEI FILTERKETTE SCHLÜSSEL
   local chain="$2"

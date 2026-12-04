@@ -112,6 +112,25 @@ else
   ok "PipeWire-Puffer bereits eingestellt"
 fi
 
+# BUTT öffnet sonst alle 64 Kanäle des PipeWire-Geräts → halbe CPU-Zeit pro Takt,
+# Aussetzer im Stream. Regel gilt nur für das Programm "butt".
+PW_CLIENT_RULE='# Angelegt von butt-web/install.sh
+# BUTT auf 2 Kanäle begrenzen (sonst 64 Kanäle → Aussetzer auf dem Pi)
+alsa.rules = [
+    {   matches = [ { application.process.binary = "butt" } ]
+        actions = {
+            update-props = {
+                alsa.channels = { min = 1 max = 2 }
+            }
+        }
+    }
+]'
+for d in client.conf.d client-rt.conf.d; do
+  mkdir -p "$RUN_HOME/.config/pipewire/$d"
+  printf '%s\n' "$PW_CLIENT_RULE" > "$RUN_HOME/.config/pipewire/$d/50-butt-web-butt.conf"
+done
+ok "BUTT nutzt nur noch 2 Kanäle (statt 64)"
+
 # USB-Audio war bei manchen Installationen fest auf Kartenplatz 0 gelegt → Stick fällt aus
 USB_PIN_FILES=$(grep -rlsE '^[[:space:]]*options[[:space:]]+snd[-_]usb[-_]audio.*index=0' /etc/modprobe.d/ || true)
 if [ -n "$USB_PIN_FILES" ]; then
