@@ -5,7 +5,9 @@
 [Unit]
 Description=BUTT Streaming-Engine (headless via Xvfb)
 After=network-online.target sound.target
-Wants=network-online.target
+Wants=network-online.target user@__UID__.service
+# Beim Booten erst starten, wenn die PipeWire-Sitzung des Benutzers bereit ist (Linger)
+After=user@__UID__.service
 
 [Service]
 Type=simple
