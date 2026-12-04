@@ -225,8 +225,9 @@ class Monitor:
     def _pick_sink(self, sinks: list[dict]) -> dict | None:
         if self.s.monitor_sink:
             return self._match(sinks, self.s.monitor_sink)
-        for it in sinks:  # Pi-Kopfhörerbuchse
-            if "bcm2835" in it["name"].lower():
+        for it in sinks:  # Pi-Kopfhörerbuchse (bcm2835 bzw. "…mailbox…" auf dem Pi 4)
+            name = it["name"].lower()
+            if "bcm2835" in name or ("mailbox" in name and "hdmi" not in name):
                 return it
         for it in sinks:
             d = it["description"].lower()

@@ -115,7 +115,7 @@ elif [ "$NEED_REBOOT" -eq 0 ]; then
 fi
 
 if pactl info >/dev/null 2>&1; then
-  if pactl list short sinks 2>/dev/null | grep -q bcm2835; then
+  if pactl list short sinks 2>/dev/null | awk '{print $2}' | grep -iE 'bcm2835|mailbox|headphone|analog|stereo-fallback' | grep -viq hdmi; then
     ok "Kopfhörerbuchse (AUX) gefunden"
   else
     warn "Kopfhörerbuchse (AUX) nicht in PipeWire gefunden – Abhören evtl. nicht möglich"
@@ -215,12 +215,26 @@ if ! systemctl is-active -q butt-engine.service && pgrep -x butt >/dev/null; the
   fi
 fi
 
-sudo systemctl daemon-reload
-sudo systemctl enable -q butt-engine.service butt-web.service
-sudo systemctl restart butt-engine.service butt-web.service
-
 WEB_PORT="$(grep -E '^WEB_PORT=' /etc/default/butt-web | cut -d= -f2 | tr -d '"' || true)"
 WEB_PORT="${WEB_PORT:-8080}"
+
+sudo systemctl daemon-reload
+sudo systemctl stop butt-web.service 2>/dev/null || true
+PORT_PID="$(sudo ss -ltnpH "sport = :$WEB_PORT" 2>/dev/null | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true)"
+if [ -n "$PORT_PID" ]; then
+  PORT_UNIT="$(ps -o unit= -p "$PORT_PID" 2>/dev/null | xargs || true)"
+  PORT_DESC="${PORT_UNIT:-$(ps -o comm= -p "$PORT_PID" 2>/dev/null | xargs)}"
+  if [[ "$PORT_UNIT" == *.service ]] && has_tty \
+     && yes_no "Port $WEB_PORT ist von $PORT_UNIT belegt. Diesen Dienst stoppen und abschalten?"; then
+    sudo systemctl disable --now "$PORT_UNIT"
+    ok "$PORT_UNIT gestoppt und abgeschaltet"
+  else
+    warn "Port $WEB_PORT ist belegt von $PORT_DESC – Dienst stoppen oder WEB_PORT in /etc/default/butt-web ändern"
+  fi
+fi
+
+sudo systemctl enable -q butt-engine.service butt-web.service
+sudo systemctl restart butt-engine.service butt-web.service
 printf '    %swarte auf den Start …%s' "$D" "$N"
 WEB_UP=0
 ENGINE_UP=0
