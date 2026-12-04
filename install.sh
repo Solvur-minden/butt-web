@@ -177,7 +177,34 @@ fi
 # --------------------------------------------------------------------- #
 step "4/6  BUTT-Konfiguration"
 BUTTRC="$RUN_HOME/.buttrc"
-if [ -f "$BUTTRC" ] && grep -qE '^[[:space:]]*num_of_srv[[:space:]]*=[[:space:]]*[1-9]' "$BUTTRC"; then
+BACKUP_TOOL="$APP_DIR/deploy/buttrc-backup.sh"
+chmod +x "$BACKUP_TOOL"
+buttrc_has_servers() {
+  [ -f "$1" ] && grep -qE '^[[:space:]]*srv_ent[[:space:]]*=[[:space:]]*[^[:space:];]' "$1"
+}
+
+# BUTT schreibt beim Beenden seine Einstellungen in die Datei zurück.
+# Darum: erst sichern, dann ALLE BUTT-Instanzen beenden, erst danach ändern.
+"$BACKUP_TOOL" backup >/dev/null
+if systemctl is-active -q butt-engine.service; then
+  sudo systemctl stop butt-engine.service
+fi
+if pgrep -x butt >/dev/null; then
+  if ! has_tty || yes_no "BUTT läuft noch (z. B. am Desktop). Beenden, damit der Dienst übernimmt?"; then
+    butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1 || true
+    sleep 2
+    pkill -x butt 2>/dev/null || true
+    sleep 1
+    ok "Laufendes BUTT beendet"
+  else
+    warn "Laufendes BUTT nicht beendet – es kann beim Beenden die Server-Profile überschreiben"
+  fi
+fi
+if ! buttrc_has_servers "$BUTTRC" && "$BACKUP_TOOL" restore >/dev/null 2>&1; then
+  ok "Server-Profile fehlten – aus der Sicherung wiederhergestellt"
+fi
+
+if buttrc_has_servers "$BUTTRC"; then
   ok "Vorhanden: $BUTTRC ($(grep -E '^[[:space:]]*srv_ent' "$BUTTRC" | head -1 | cut -d= -f2- | xargs))"
   # Update-Dialoge würden BUTT im Hintergrund blockieren
   if grep -qE '^[[:space:]]*check_for_update[[:space:]]*=[[:space:]]*1' "$BUTTRC"; then
@@ -187,9 +214,9 @@ if [ -f "$BUTTRC" ] && grep -qE '^[[:space:]]*num_of_srv[[:space:]]*=[[:space:]]
 elif has_tty; then
   echo "    In BUTT ist noch kein Server eingerichtet. Bitte Zugangsdaten eingeben"
   echo "    ${D}(Enter übernimmt den Vorschlag in Klammern)${N}"
-  ask SRV_NAME "Profilname" "Segenswelle"
-  ask SRV_ADDR "Server-Adresse" "segenswelle.de"
-  ask SRV_PORT "Port" "8000"
+  ask SRV_NAME "Profilname" "kutenh"
+  ask SRV_ADDR "Server-Adresse" "server1.segenswelle.de"
+  ask SRV_PORT "Port" "8080"
   ask SRV_MOUNT "Mountpoint" "/mgmk"
   ask SRV_USER "Benutzer" "source"
   SRV_PASS=""
@@ -226,7 +253,8 @@ usr = $SRV_USER
 EOF
   umask 022
   unset SRV_PASS
-  ok "Server-Profil '$SRV_NAME' angelegt (Icecast, Eingang = PipeWire-Standard)"
+  "$BACKUP_TOOL" backup >/dev/null
+  ok "Server-Profil '$SRV_NAME' angelegt und gesichert (Icecast, Eingang = PipeWire-Standard)"
 else
   warn "Kein BUTT-Server eingerichtet – Installer im Terminal erneut starten oder BUTT einmal am Desktop einrichten"
 fi
@@ -252,18 +280,6 @@ else
   warn "sudoers-Regel ungültig – Engine-Neustart aus der Oberfläche nicht möglich"
 fi
 rm -f "$TMP_SUDOERS"
-
-# Ein BUTT außerhalb des Dienstes (z. B. am Desktop) belegt Port 1256
-if ! systemctl is-active -q butt-engine.service && pgrep -x butt >/dev/null; then
-  if ! has_tty || yes_no "BUTT läuft bereits (z. B. am Desktop). Beenden, damit der Dienst übernimmt?"; then
-    butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1 || true
-    sleep 2
-    pkill -x butt 2>/dev/null || true
-    ok "Laufendes BUTT beendet"
-  else
-    warn "Laufendes BUTT nicht beendet – der Dienst kann Port 1256 erst danach nutzen"
-  fi
-fi
 
 WEB_PORT="$(grep -E '^WEB_PORT=' /etc/default/butt-web | cut -d= -f2 | tr -d '"' || true)"
 WEB_PORT="${WEB_PORT:-8080}"

@@ -22,9 +22,13 @@ Environment=PIPEWIRE_LATENCY=1024/48000
 
 # BUTT ist eine FLTK-GUI-Anwendung und braucht ein Display → Xvfb (startet bei :99).
 # -p 1256 fixiert den Command-Port (sonst weicht BUTT bei Belegung auf andere Ports aus).
+# Server-Profile schützen: leere ~/.buttrc aus Sicherung herstellen, guten Stand sichern
+ExecStartPre=-/opt/butt-web/deploy/buttrc-backup.sh restore
+ExecStartPre=-/opt/butt-web/deploy/buttrc-backup.sh backup
 ExecStart=/usr/bin/xvfb-run --auto-servernum "--server-args=-screen 0 1024x768x24 -nolisten tcp" /usr/bin/butt -c /home/__USER__/.buttrc -p 1256
 
-# Sauber beenden
+# Sauber beenden (BUTT schreibt dabei seine Einstellungen zurück → vorher sichern)
+ExecStop=-/opt/butt-web/deploy/buttrc-backup.sh backup
 ExecStop=-/bin/sh -c '/usr/bin/butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1; sleep 2'
 
 Restart=always
