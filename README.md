@@ -38,6 +38,8 @@ butt-web/
 │   ├── butt-web.env        → /etc/default/butt-web
 │   ├── kiosk.sh            Vollbild-Oberfläche auf dem Pi-Display (Autostart)
 │   └── sudoers-butt-web    → /etc/sudoers.d/butt-web (nur Engine-Neustart)
+├── tools/
+│   └── audio-check.sh      misst Eingang und Live-Stream, erklärt Probleme
 ├── dev/
 │   ├── fake_butt.py        simulierter BUTT für die Entwicklung
 │   └── buttrc.example
@@ -188,6 +190,12 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 - Der Engine-Neustart ist gesperrt, solange gesendet wird.
 
 ## Fehlersuche
+
+**Automatischer Audio-Check** (Pegel, Rauschen, Brummen, Aussetzer – Eingang und Live-Stream):
+
+```bash
+bash /opt/butt-web/tools/audio-check.sh
+```
 
 ```bash
 journalctl -u butt-web -f            # Web-Interface (inkl. Abhören)
