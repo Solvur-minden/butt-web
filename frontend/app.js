@@ -1,0 +1,1027 @@
+/* =====================================================================
+   BUTT Studio Control – Frontend
+   Vanilla JS, keine Abhängigkeiten. Struktur:
+     1. Hilfsfunktionen & API
+     2. Toasts
+     3. Hold-to-confirm / Press-Feedback
+     4. VU-Meter (Canvas, 60 fps, Peak-Hold, Clip)
+     5. Live-Verbindung (WebSocket mit Reconnect & Watchdog)
+     6. Rendering des Zustands
+     7. Aktionen & Event-Bindings
+   ===================================================================== */
+'use strict';
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const app = $('app');
+
+  // ===================================================================
+  // 1. Hilfsfunktionen & API
+  // ===================================================================
+  const storage = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* Kiosk ohne Storage */ } },
+  };
+
+  const params = new URLSearchParams(location.search);
+  let token = params.get('token') || storage.get('buttWebToken') || '';
+  if (params.get('token')) {
+    storage.set('buttWebToken', token);
+    params.delete('token');
+    const q = params.toString();
+    history.replaceState(null, '', location.pathname + (q ? `?${q}` : ''));
+  }
+  if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
+
+  const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+  const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pad2 = (n) => String(n).padStart(2, '0');
+
+  const fmtDuration = (sec) => {
+    const s = Math.max(0, Math.floor(sec));
+    return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+  };
+  const fmtBytes = (kb) => {
+    if (kb == null) return '—';
+    if (kb < 1024) return `${nf0.format(kb)} kB`;
+    if (kb < 1024 * 1024) return `${nf1.format(kb / 1024)} MB`;
+    return `${nf2.format(kb / 1048576)} GB`;
+  };
+  const fmtDb = (db) => (db <= -89.5 ? '−∞' : `${db < -0.05 ? '−' : ''}${nf1.format(Math.abs(db))}`);
+
+  function setText(el, text) {
+    const t = text == null ? '' : String(text);
+    if (el._t !== t) { el._t = t; el.textContent = t; }
+  }
+  function setData(el, key, value) {
+    const v = String(value);
+    if (el.dataset[key] !== v) el.dataset[key] = v;
+  }
+  function setIcon(el, id) {
+    const use = el.querySelector('.btn-inner use');
+    if (use && use.getAttribute('href') !== `#${id}`) use.setAttribute('href', `#${id}`);
+  }
+  function h(tag, attrs = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) {
+      if (c == null) continue;
+      el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    }
+    return el;
+  }
+  function icon(id, cls = 'ico') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', cls);
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `#${id}`);
+    svg.append(use);
+    return svg;
+  }
+  const vibrate = (ms) => {
+    // Chrome blockiert vibrate() vor der ersten Nutzerinteraktion (und loggt einen Fehler)
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    try { navigator.vibrate?.(ms); } catch { /* egal */ }
+  };
+
+  async function api(path, body) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    let res;
+    try {
+      res = await fetch(path, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'X-Token': token } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: ctrl.signal,
+        cache: 'no-store',
+      });
+    } catch (err) {
+      throw new Error(err.name === 'AbortError' ? 'Zeitüberschreitung – Backend antwortet nicht' : 'Backend nicht erreichbar');
+    } finally {
+      clearTimeout(timer);
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* kein JSON */ }
+    if (!res.ok) {
+      const d = data && data.detail;
+      throw new Error(typeof d === 'string' ? d : res.status === 422 ? 'Ungültige Eingabe' : `Fehler ${res.status}`);
+    }
+    return data;
+  }
+
+  // ===================================================================
+  // 2. Toasts
+  // ===================================================================
+  const Toasts = (() => {
+    const root = $('toasts');
+    const items = new Map();
+    const ICONS = { success: 'i-check', warning: 'i-alert', error: 'i-alert', info: 'i-info' };
+    const DUR = { success: 3800, info: 3800, warning: 6000, error: 8000 };
+
+    function dismiss(key) {
+      const it = items.get(key);
+      if (!it) return;
+      items.delete(key);
+      clearTimeout(it.timer);
+      it.node.classList.add('is-leaving');
+      it.node.addEventListener('animationend', () => it.node.remove(), { once: true });
+      setTimeout(() => it.node.remove(), 400);
+    }
+
+    function show(level, message, { duration } = {}) {
+      if (!message) return;
+      const lvl = ICONS[level] ? level : 'info';
+      const key = `${lvl}|${message}`;
+      const ms = duration ?? DUR[lvl];
+      const existing = items.get(key);
+      if (existing) {
+        existing.count += 1;
+        existing.countEl.hidden = false;
+        existing.countEl.textContent = `×${existing.count}`;
+        clearTimeout(existing.timer);
+        existing.timer = setTimeout(() => dismiss(key), ms);
+        return;
+      }
+      if (items.size >= 4) dismiss(items.keys().next().value);
+      const countEl = h('span', { class: 'count', hidden: true });
+      const node = h('div', {
+        class: 'toast', 'data-level': lvl, role: lvl === 'error' ? 'alert' : 'status',
+        onclick: () => dismiss(key),
+      }, icon(ICONS[lvl]), h('div', { class: 'msg' }, message), countEl);
+      root.append(node);
+      items.set(key, { node, countEl, count: 1, timer: setTimeout(() => dismiss(key), ms) });
+      if (lvl === 'error') vibrate([30, 60, 30]);
+    }
+
+    return { show };
+  })();
+
+  // ===================================================================
+  // 3. Press-Feedback & Hold-to-confirm
+  // ===================================================================
+  const PRESSABLE = '.btn, .chip, .server-item, .server-picker, .clip-led, .segmented button';
+  document.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest(PRESSABLE);
+    if (el && !el.disabled) el.classList.add('is-pressed');
+  }, { passive: true });
+  const release = () => document.querySelectorAll('.is-pressed').forEach((el) => el.classList.remove('is-pressed'));
+  ['pointerup', 'pointercancel', 'dragstart', 'blur'].forEach((ev) => window.addEventListener(ev, release, { passive: true }));
+
+  let lastHoldHint = 0;
+  function holdHint() {
+    const now = performance.now();
+    if (now - lastHoldHint < 2500) return;
+    lastHoldHint = now;
+    Toasts.show('info', 'Zum Bestätigen gedrückt halten', { duration: 2000 });
+  }
+
+  /**
+   * Ein Button mit zwei Modi (data-mode):
+   *   tap  – normaler Klick → onTap()
+   *   hold – Füllbalken; erst nach `duration` ms → onHold()
+   */
+  function bindAction(el, { duration = 900, onTap, onHold }) {
+    let timer = null;
+    let pointerId = null;
+    const isHold = () => el.dataset.mode === 'hold';
+
+    const start = () => {
+      el.style.setProperty('--hold-ms', `${duration}ms`);
+      el.classList.remove('is-holding', 'is-confirmed');
+      void el.offsetWidth; // Transition sicher bei 0 beginnen
+      el.classList.add('is-holding');
+      vibrate(8);
+      timer = setTimeout(() => {
+        timer = null;
+        el.classList.remove('is-holding');
+        el.classList.add('is-confirmed');
+        setTimeout(() => el.classList.remove('is-confirmed'), 450);
+        vibrate(35);
+        onHold?.();
+      }, duration);
+    };
+    const cancel = (hint) => {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      el.classList.remove('is-holding');
+      if (hint) holdHint();
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      if (el.disabled || !isHold() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      pointerId = e.pointerId;
+      try { el.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      start();
+    });
+    el.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== pointerId) return;
+      pointerId = null;
+      cancel(true);
+    });
+    el.addEventListener('pointercancel', () => { pointerId = null; cancel(false); });
+    el.addEventListener('lostpointercapture', () => { pointerId = null; cancel(false); });
+    el.addEventListener('click', (e) => {
+      if (isHold()) { e.preventDefault(); return; }
+      if (!el.disabled) onTap?.();
+    });
+    el.addEventListener('keydown', (e) => {
+      if (!isHold() || (e.key !== ' ' && e.key !== 'Enter')) return;
+      e.preventDefault();
+      if (!e.repeat && !timer && !el.disabled) start();
+    });
+    el.addEventListener('keyup', (e) => {
+      if (!isHold() || (e.key !== ' ' && e.key !== 'Enter')) return;
+      e.preventDefault();
+      cancel(true);
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // ===================================================================
+  // 4. VU-Meter
+  // ===================================================================
+  const FLOOR = -90;
+  // Nichtlineare Skala: mehr Auflösung im Arbeitsbereich (−24…0 dBFS)
+  const SCALE = [[-60, 0], [-50, 0.07], [-40, 0.16], [-30, 0.28], [-24, 0.37], [-18, 0.48],
+    [-12, 0.62], [-9, 0.7], [-6, 0.79], [-3, 0.89], [0, 1]];
+  const ZONE_AMBER = -12;
+  const ZONE_RED = -3;
+
+  function dbToPos(db) {
+    if (db <= SCALE[0][0]) return 0;
+    if (db >= 0) return 1;
+    for (let i = 1; i < SCALE.length; i++) {
+      const [d1, p1] = SCALE[i];
+      if (db <= d1) {
+        const [d0, p0] = SCALE[i - 1];
+        return p0 + ((db - d0) / (d1 - d0)) * (p1 - p0);
+      }
+    }
+    return 1;
+  }
+  function posToDb(pos) {
+    if (pos <= 0) return SCALE[0][0];
+    for (let i = 1; i < SCALE.length; i++) {
+      const [d1, p1] = SCALE[i];
+      if (pos <= p1) {
+        const [d0, p0] = SCALE[i - 1];
+        return d0 + ((pos - p0) / (p1 - p0)) * (d1 - d0);
+      }
+    }
+    return 0;
+  }
+  const zoneOf = (db) => (db >= ZONE_RED ? 'red' : db >= ZONE_AMBER ? 'amber' : 'green');
+
+  class VUMeter {
+    constructor(canvas, wrap, readouts, clipLeds) {
+      this.canvas = canvas;
+      this.wrap = wrap;
+      this.ctx = canvas.getContext('2d', { alpha: false });
+      this.readouts = readouts;
+      this.clipLeds = clipLeds;
+      this.ch = [0, 1].map(() => ({
+        pending: -Infinity, target: FLOOR, peak: FLOOR,
+        rmsTarget: FLOOR, rms: FLOOR, hold: FLOOR, holdAt: 0, clipAt: -1e9,
+      }));
+      this.lastFrameAt = -1e9;
+      this.staleMs = 400;
+      this.lastTs = performance.now();
+      this.lastDrawKey = '';
+      this.lastReadoutAt = 0;
+      this.geo = null;
+      this.ro = new ResizeObserver(() => this.layout());
+      this.ro.observe(wrap);
+      this.layout();
+      wrap.addEventListener('click', () => this.reset());
+      clipLeds.forEach((led) => led.addEventListener('click', () => this.reset()));
+      this.loop = this.loop.bind(this);
+      requestAnimationFrame(this.loop);
+    }
+
+    reset() {
+      for (const c of this.ch) { c.hold = c.peak; c.clipAt = -1e9; }
+      this.lastDrawKey = '';
+    }
+
+    push(frame) {
+      const now = performance.now();
+      for (let i = 0; i < 2; i++) {
+        const c = this.ch[i];
+        c.pending = Math.max(c.pending, frame.p[i]);
+        c.rmsTarget = frame.r[i];
+        if (frame.c && frame.c[i]) c.clipAt = now;
+      }
+      this.lastFrameAt = now;
+      this.staleMs = frame.s === 'butt' ? 2600 : 450;
+    }
+
+    layout() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = this.wrap.getBoundingClientRect();
+      const cw = Math.max(40, Math.round(rect.width));
+      const chh = Math.max(60, Math.round(rect.height));
+      this.canvas.width = Math.round(cw * dpr);
+      this.canvas.height = Math.round(chh * dpr);
+
+      const W = this.canvas.width;
+      const H = this.canvas.height;
+      const padX = Math.round(10 * dpr);
+      const padY = Math.round(10 * dpr);
+      const scaleW = Math.round(34 * dpr);
+      const barW = Math.max(6, Math.floor((W - 2 * padX - scaleW) / 2));
+      const pitch = Math.max(3, Math.round(4 * dpr));
+      const segH = pitch - Math.max(1, Math.round(dpr));
+      const barH = H - 2 * padY;
+      const nSeg = Math.max(10, Math.floor(barH / pitch));
+      const usedH = nSeg * pitch;
+      const top = H - padY - usedH;
+      const xL = padX;
+      const xR = W - padX - barW;
+
+      this.geo = { dpr, W, H, barW, pitch, segH, nSeg, usedH, top, xL, xR, scaleW };
+
+      // --- Hintergrund (unbeleuchtete LEDs + Skala) --------------------
+      const bg = document.createElement('canvas');
+      bg.width = W; bg.height = H;
+      const b = bg.getContext('2d');
+      b.fillStyle = '#0b0c0e';
+      b.fillRect(0, 0, W, H);
+
+      // --- Beleuchtete LEDs (eine Spalte, wird pro Kanal ausgeschnitten)
+      const lit = document.createElement('canvas');
+      lit.width = barW; lit.height = usedH;
+      const l = lit.getContext('2d');
+
+      const COLORS = {
+        green: { on: '#3bd383', off: 'rgba(59,211,131,0.085)' },
+        amber: { on: '#f6b23c', off: 'rgba(246,178,60,0.085)' },
+        red: { on: '#ff4b40', off: 'rgba(255,75,64,0.10)' },
+      };
+      for (let i = 0; i < nSeg; i++) {
+        const db = posToDb((i + 0.5) / nSeg);
+        const z = COLORS[zoneOf(db)];
+        const yLocal = usedH - (i + 1) * pitch;
+        // aus
+        b.fillStyle = z.off;
+        b.fillRect(xL, top + yLocal, barW, segH);
+        b.fillRect(xR, top + yLocal, barW, segH);
+        // an
+        l.fillStyle = z.on;
+        l.fillRect(0, yLocal, barW, segH);
+        l.fillStyle = 'rgba(255,255,255,0.16)';
+        l.fillRect(0, yLocal, barW, Math.max(1, Math.round(dpr * 0.6)));
+      }
+
+      // Skala
+      const marks = usedH / dpr < 230 ? [0, -6, -12, -18, -30, -60] : [0, -3, -6, -9, -12, -18, -24, -30, -40, -50, -60];
+      const cx = W / 2;
+      b.font = `600 ${Math.round(10 * dpr)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      b.textAlign = 'center';
+      b.textBaseline = 'middle';
+      for (const m of marks) {
+        const y = top + usedH - dbToPos(m) * usedH;
+        const yy = Math.min(H - padY / 2, Math.max(padY / 2 + 4 * dpr, y));
+        const zone = zoneOf(m);
+        b.fillStyle = zone === 'red' ? 'rgba(255,120,110,0.75)' : zone === 'amber' ? 'rgba(246,178,60,0.6)' : 'rgba(255,255,255,0.38)';
+        b.fillText(m === 0 ? '0' : String(Math.abs(m)), cx, yy);
+        b.fillStyle = 'rgba(255,255,255,0.14)';
+        const tick = Math.round(4 * dpr);
+        b.fillRect(xL + barW + Math.round(3 * dpr), Math.round(y), tick, Math.max(1, Math.round(dpr)));
+        b.fillRect(xR - Math.round(3 * dpr) - tick, Math.round(y), tick, Math.max(1, Math.round(dpr)));
+      }
+      // Kanalbeschriftung unten
+      this.bg = bg;
+      this.lit = lit;
+      this.lastDrawKey = '';
+    }
+
+    segCount(db) { return Math.round(dbToPos(db) * this.geo.nSeg); }
+
+    loop(ts) {
+      const dt = Math.min(0.1, Math.max(0, (ts - this.lastTs) / 1000));
+      this.lastTs = ts;
+      const stale = ts - this.lastFrameAt > this.staleMs;
+
+      for (const c of this.ch) {
+        if (c.pending > -Infinity) { c.target = c.pending; c.pending = -Infinity; }
+        if (stale) { c.target = FLOOR; c.rmsTarget = FLOOR; }
+        // Peak: sofortiger Anstieg, lineares Abfallen (≈ 20 dB/s)
+        c.peak = c.target >= c.peak ? c.target : Math.max(c.target, c.peak - 20 * dt);
+        // RMS: exponentiell (Attack 60 ms / Release 300 ms)
+        const tau = c.rmsTarget > c.rms ? 0.06 : 0.3;
+        c.rms += (c.rmsTarget - c.rms) * (1 - Math.exp(-dt / tau));
+        c.rms = Math.min(c.rms, c.peak);
+        // Peak-Hold: 1,5 s halten, dann 24 dB/s fallen
+        if (c.peak >= c.hold) { c.hold = c.peak; c.holdAt = ts; }
+        else if (ts - c.holdAt > 1500) c.hold = Math.max(c.peak, c.hold - 24 * dt);
+      }
+
+      this.draw();
+
+      // Clip-LEDs (2,5 s gelatcht)
+      for (let i = 0; i < 2; i++) {
+        const on = ts - this.ch[i].clipAt < 2500;
+        if (this.clipLeds[i]._on !== on) { this.clipLeds[i]._on = on; this.clipLeds[i].classList.toggle('is-on', on); }
+      }
+      // Ziffernanzeige mit ~8 Hz (DOM schonen)
+      if (ts - this.lastReadoutAt > 120) {
+        this.lastReadoutAt = ts;
+        for (let i = 0; i < 2; i++) {
+          const v = this.ch[i].hold;
+          setText(this.readouts[i], fmtDb(v));
+          setData(this.readouts[i], 'zone', v <= -89.5 ? 'none' : zoneOf(v));
+        }
+      }
+      requestAnimationFrame(this.loop);
+    }
+
+    draw() {
+      const g = this.geo;
+      if (!g) return;
+      const n = this.ch.map((c) => [this.segCount(c.peak), this.segCount(c.rms), this.segCount(c.hold)]);
+      const key = n.flat().join(',');
+      if (key === this.lastDrawKey) return; // nichts verändert → kein Repaint
+      this.lastDrawKey = key;
+
+      const ctx = this.ctx;
+      ctx.globalAlpha = 1;
+      ctx.drawImage(this.bg, 0, 0);
+      const xs = [g.xL, g.xR];
+      for (let i = 0; i < 2; i++) {
+        const [nPeak, nRms, nHold] = n[i];
+        const x = xs[i];
+        // RMS: volle Helligkeit
+        if (nRms > 0) this.blit(x, 0, nRms, 1);
+        // Peak oberhalb RMS: gedimmt
+        if (nPeak > nRms) this.blit(x, nRms, nPeak, 0.5);
+        // Hold-Segment
+        if (nHold > 0 && nHold > nPeak) this.blit(x, nHold - 1, nHold, 1);
+      }
+    }
+
+    blit(x, fromSeg, toSeg, alpha) {
+      const g = this.geo;
+      const sy = g.usedH - toSeg * g.pitch;
+      const sh = (toSeg - fromSeg) * g.pitch;
+      if (sh <= 0) return;
+      this.ctx.globalAlpha = alpha;
+      this.ctx.drawImage(this.lit, 0, sy, g.barW, sh, x, g.top + sy, g.barW, sh);
+      this.ctx.globalAlpha = 1;
+    }
+  }
+
+  const meter = new VUMeter($('meter'), $('meterWrap'), [$('peakL'), $('peakR')], [$('clipL'), $('clipR')]);
+
+  // ===================================================================
+  // 5. Live-Verbindung
+  // ===================================================================
+  let S = null; // letzter Zustand vom Backend
+  let wsUp = false;
+  let bannerTimer = null;
+  const busy = new Set();
+
+  function setWs(up, code) {
+    wsUp = up;
+    setData(app, 'ws', up ? 'up' : 'down');
+    clearTimeout(bannerTimer);
+    if (up) {
+      $('connBanner').hidden = true;
+    } else {
+      bannerTimer = setTimeout(() => { if (!wsUp) $('connBanner').hidden = false; }, 1200);
+      if (code === 4401) Toasts.show('error', 'Zugriff verweigert – UI mit ?token=… öffnen');
+    }
+    render();
+  }
+
+  const Live = {
+    ws: null,
+    backoff: 400,
+    lastMsg: 0,
+    retryTimer: null,
+
+    connect() {
+      clearTimeout(this.retryTimer);
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = `${proto}://${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`;
+      let ws;
+      try { ws = new WebSocket(url); } catch { this.retry(); return; }
+      this.ws = ws;
+      ws.onopen = () => {
+        this.backoff = 400;
+        this.lastMsg = performance.now();
+        setWs(true);
+      };
+      ws.onmessage = (ev) => {
+        this.lastMsg = performance.now();
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        handleMessage(msg);
+      };
+      ws.onclose = (ev) => {
+        if (this.ws !== ws) return;
+        this.ws = null;
+        setWs(false, ev.code);
+        this.retry(ev.code === 4401 ? 8000 : null);
+      };
+      ws.onerror = () => { /* onclose folgt */ };
+    },
+
+    retry(ms) {
+      clearTimeout(this.retryTimer);
+      const delay = ms ?? this.backoff;
+      this.backoff = Math.min(this.backoff * 1.7, 5000);
+      this.retryTimer = setTimeout(() => this.connect(), delay);
+    },
+
+    watchdog() {
+      const ws = this.ws;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (performance.now() - this.lastMsg > 5000) {
+        ws.close(); // hängende Verbindung → onclose → Reconnect
+        return;
+      }
+      try { ws.send('ping'); } catch { /* egal */ }
+    },
+  };
+
+  function handleMessage(msg) {
+    switch (msg.type) {
+      case 'm':
+        meter.push(msg);
+        break;
+      case 'state':
+        S = msg.data;
+        render();
+        break;
+      case 'toast':
+        Toasts.show(msg.level, msg.message);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // ===================================================================
+  // 6. Rendering
+  // ===================================================================
+  const el = {
+    enginePill: $('enginePill'), enginePillText: $('enginePillText'),
+    serverPicker: $('serverPicker'), serverName: $('serverName'), serverDetail: $('serverDetail'),
+    streamPanel: $('streamPanel'), streamStateText: $('streamStateText'), silenceBadge: $('silenceBadge'),
+    streamTimer: $('streamTimer'), streamTarget: $('streamTarget'), streamData: $('streamData'),
+    streamListeners: $('streamListeners'), streamBtn: $('streamBtn'), streamBtnLabel: $('streamBtnLabel'),
+    streamBtnHint: $('streamBtnHint'), offlineCover: $('offlineCover'), offlineTitle: $('offlineTitle'),
+    offlineDetail: $('offlineDetail'), restartInline: $('restartInline'),
+    monitorPanel: $('monitorPanel'), monitorOut: $('monitorOut'), monitorModes: $('monitorModes'),
+    muteBtn: $('muteBtn'), volSlider: $('volSlider'), volVal: $('volVal'),
+    monitorStatus: $('monitorStatus'), monitorStatusText: $('monitorStatusText'),
+    nowPlaying: $('nowPlaying'), metaInput: $('metaInput'), metaBtn: $('metaBtn'), chips: $('recentChips'),
+    sysEngine: $('sysEngine'), sysEngineText: $('sysEngineText'), sysService: $('sysService'),
+    sysServiceText: $('sysServiceText'), sysAudio: $('sysAudio'), sysAudioText: $('sysAudioText'),
+    sysWs: $('sysWs'), sysWsText: $('sysWsText'), restartBtn: $('restartBtn'),
+    meterOverlay: $('meterOverlay'), meterOverlayText: $('meterOverlayText'), meterSource: $('meterSource'),
+  };
+
+  // Timer laufen lokal weiter und werden mit jedem Zustand resynchronisiert
+  const timers = {
+    stream: { el: el.streamTimer, base: 0, at: 0, run: false, shown: -1 },
+  };
+  function syncTimer(t, seconds, running) {
+    t.base = seconds || 0;
+    t.at = performance.now();
+    t.run = running;
+  }
+  function tickTimers() {
+    const now = performance.now();
+    for (const t of Object.values(timers)) {
+      let s = Math.floor(t.run ? t.base + (now - t.at) / 1000 : t.base);
+      if (t.run && s < t.shown && t.shown - s <= 2) s = t.shown; // nie rückwärts zucken
+      if (s !== t.shown) { t.shown = s; setText(t.el, fmtDuration(s)); }
+    }
+  }
+
+  const STREAM_TEXT = {
+    live: 'Live – On Air', connecting: 'Verbinde …', disconnecting: 'Trenne …',
+    disconnected: 'Getrennt', offline: 'Engine offline', restarting: 'Neustart …',
+  };
+
+  function serverDetail(s) {
+    if (!s) return '';
+    const host = s.address ? `${s.address}${s.port ? `:${s.port}` : ''}` : '';
+    return [s.type, `${host}${s.mount || ''}`].filter(Boolean).join(' · ');
+  }
+
+  let chipsKey = '';
+
+  function render() {
+    renderWsStatus();
+    if (!S) return;
+    const e = S.engine;
+    const st = S.stream;
+    const m = S.meter || {};
+    const engineOk = e.reachable && !e.restarting;
+    const canAct = wsUp && engineOk;
+    const streamState = st.state;
+
+    setData(app, 'live', streamState === 'live' ? 1 : 0);
+
+    // --- Kopfzeile -----------------------------------------------------
+    if (e.restarting) { setData(el.enginePill, 'tone', 'warn'); setText(el.enginePillText, 'Neustart …'); }
+    else if (!e.known) { setData(el.enginePill, 'tone', 'muted'); setText(el.enginePillText, 'Prüfe Engine …'); }
+    else if (e.reachable) {
+      const live = streamState === 'live';
+      setData(el.enginePill, 'tone', live ? 'live' : 'ok');
+      setText(el.enginePillText, live ? 'On Air' : 'Engine bereit');
+    } else { setData(el.enginePill, 'tone', 'error'); setText(el.enginePillText, 'Engine offline'); }
+
+    const servers = S.servers || { items: [] };
+    const locked = ['live', 'connecting', 'disconnecting'].includes(streamState);
+    const shownName = (locked && st.server) || servers.selected;
+    const shownServer = servers.items.find((s) => s.name === shownName);
+    setText(el.serverName, shownName || (servers.items.length ? 'Kein Profil gewählt' : 'Keine Profile gefunden'));
+    setText(el.serverDetail, shownServer ? serverDetail(shownServer) : (servers.error || ''));
+    setData(el.serverPicker, 'locked', locked ? 1 : 0);
+    el.serverPicker.title = locked ? 'Server-Wechsel nur bei getrenntem Stream' : 'Server-Profil wählen';
+
+    // --- Stream ----------------------------------------------------------
+    const panelState = ['offline', 'restarting'].includes(streamState) ? 'offline' : streamState;
+    setData(el.streamPanel, 'state', panelState);
+    setText(el.streamStateText, STREAM_TEXT[streamState] || streamState);
+    el.silenceBadge.hidden = !(streamState === 'live' && st.signal_present === false && st.signal_absent);
+    syncTimer(timers.stream, st.seconds, streamState === 'live');
+
+    const target = st.server || (streamState === 'disconnected' ? servers.selected : null);
+    const targetSrv = servers.items.find((s) => s.name === target);
+    setText(el.streamTarget, target ? `${target}${targetSrv?.address ? ` · ${targetSrv.address}` : ''}` : '—');
+    setText(el.streamData, streamState === 'live' ? fmtBytes(st.kbytes) : '—');
+    setText(el.streamListeners, st.listeners != null ? nf0.format(st.listeners) : '—');
+
+    const sb = el.streamBtn;
+    let variant = 'start'; let mode = 'tap'; let label = 'Stream starten';
+    let hint = 'Tippen zum Verbinden'; let ico = 'i-broadcast'; let disabled = !canAct;
+    if (streamState === 'connecting') {
+      variant = 'cancel'; label = 'Abbrechen'; hint = 'Verbindungsaufbau läuft'; ico = 'i-stop';
+    } else if (streamState === 'live') {
+      variant = 'stop'; mode = 'hold'; label = 'Stream beenden'; hint = 'Gedrückt halten'; ico = 'i-stop';
+    } else if (streamState === 'disconnecting') {
+      variant = 'stop'; label = 'Trenne …'; hint = ''; ico = 'i-stop'; disabled = true;
+    } else if (streamState === 'disconnected' && servers.items.length === 0 && !servers.error) {
+      hint = 'Aktueller BUTT-Server';
+    }
+    if (busy.has('stream')) disabled = true;
+    setData(sb, 'variant', variant);
+    setData(sb, 'mode', mode);
+    setText(el.streamBtnLabel, label);
+    setText(el.streamBtnHint, hint);
+    setIcon(sb, ico);
+    if (sb.disabled !== disabled) sb.disabled = disabled;
+
+    const showOffline = (e.known && !e.reachable) || e.restarting;
+    el.offlineCover.hidden = !showOffline;
+    if (showOffline) {
+      setText(el.offlineTitle, e.restarting ? 'BUTT-Engine startet neu …' : 'BUTT ist nicht erreichbar');
+      setText(el.offlineDetail, e.restarting
+        ? 'Der Dienst wird neu gestartet. Status wird automatisch aktualisiert.'
+        : `${e.error || 'Der Command-Server antwortet nicht.'}${e.restart_available ? '' : ' Neustart ist nicht konfiguriert.'}`);
+      el.restartInline.hidden = !e.restart_available;
+      el.restartInline.disabled = !wsUp || e.restarting || busy.has('restart');
+    }
+
+    // --- Abhören ---------------------------------------------------------
+    renderMonitor(S.monitor);
+
+    // --- Metadaten -------------------------------------------------------
+    setText(el.nowPlaying, S.song ? S.song : 'Kein Titel gesetzt');
+    el.nowPlaying.title = S.song || '';
+    el.nowPlaying.classList.toggle('has-title', !!S.song);
+    const metaDisabled = !canAct || busy.has('meta');
+    if (el.metaBtn.disabled !== metaDisabled) el.metaBtn.disabled = metaDisabled;
+
+    const recent = S.recent_titles || [];
+    const key = recent.join('\u0000');
+    if (key !== chipsKey) {
+      chipsKey = key;
+      el.chips.replaceChildren(...recent.map((t) => h('button', {
+        class: 'chip', type: 'button', title: `„${t}“ übernehmen`,
+        onclick: () => { el.metaInput.value = t; },
+      }, t)));
+    }
+
+    // --- Systemleiste ----------------------------------------------------
+    setData(el.sysEngine, 'tone', e.restarting ? 'warn' : !e.known ? 'muted' : e.reachable ? 'ok' : 'error');
+    setText(el.sysEngineText, `${e.host}:${e.port}${e.known && !e.reachable && !e.restarting ? ' · keine Antwort' : ''}`);
+    el.sysEngine.title = e.error || e.binary || '';
+
+    const svc = e.service || {};
+    const SVC = {
+      active: ['ok', 'aktiv'], activating: ['warn', 'startet'], deactivating: ['warn', 'stoppt'],
+      reloading: ['warn', 'lädt neu'], failed: ['error', 'fehlgeschlagen'], inactive: ['error', 'gestoppt'],
+      disabled: ['muted', 'nicht verwaltet'], unknown: ['muted', 'unbekannt'], 'not-found': ['warn', 'Unit fehlt'],
+    };
+    const [svcTone, svcText] = SVC[svc.active] || ['muted', svc.active || '—'];
+    setData(el.sysService, 'tone', svcTone);
+    setText(el.sysServiceText, svcText);
+    el.sysService.title = svc.name ? `${svc.name}${svc.sub ? ` (${svc.sub})` : ''}` : 'Kein systemd-Dienst konfiguriert';
+
+    let aTone = 'muted'; let aText = '—';
+    const rate = m.samplerate ? `${nf1.format(m.samplerate / 1000).replace(',0', '')} kHz` : null;
+    if (m.source === 'demo') { aTone = 'info'; aText = 'Demo-Signal'; }
+    else if (m.state === 'running') { aTone = 'ok'; aText = [m.device, rate, m.channels ? `${m.channels} ch` : null].filter(Boolean).join(' · '); }
+    else if (m.state === 'opening' || m.state === 'starting') { aTone = 'warn'; aText = 'öffne Interface …'; }
+    else if (m.fallback === 'butt') { aTone = 'warn'; aText = 'Interface fehlt · BUTT-Pegel'; }
+    else if (m.state === 'unavailable') { aTone = 'error'; aText = 'PortAudio fehlt'; }
+    else { aTone = 'error'; aText = 'kein Eingang'; }
+    setData(el.sysAudio, 'tone', aTone);
+    setText(el.sysAudioText, aText);
+    el.sysAudio.title = m.error || (m.xruns ? `${m.xruns} Overruns` : '');
+
+    const onAir = e.reachable && ['live', 'connecting', 'disconnecting'].includes(streamState);
+    const restartDisabled = !wsUp || !e.restart_available || e.restarting || onAir || busy.has('restart');
+    if (el.restartBtn.disabled !== restartDisabled) el.restartBtn.disabled = restartDisabled;
+    el.restartBtn.title = !e.restart_available ? 'Kein Neustart-Befehl konfiguriert'
+      : onAir ? 'Während der Sendung gesperrt'
+        : 'Gedrückt halten, um den BUTT-Dienst neu zu starten';
+
+    // --- Meter-Quelle ----------------------------------------------------
+    const meterLive = m.state === 'running' || m.source === 'demo';
+    el.meterOverlay.hidden = meterLive || m.fallback === 'butt';
+    if (!el.meterOverlay.hidden) setText(el.meterOverlayText, m.error ? `Kein Audio-Eingang\n${m.error}` : 'Kein Audio-Eingang');
+    setText(el.meterSource, m.source === 'demo' ? 'dBFS · Demo'
+      : meterLive ? 'dBFS · Peak / RMS'
+        : m.fallback === 'butt' ? 'BUTT-Pegel · 1 Hz' : 'dBFS · kein Signal');
+
+    tickTimers();
+  }
+
+  // --- Abhören --------------------------------------------------------
+  const MON_TONE = { off: 'muted', starting: 'warn', waiting: 'warn', running: 'ok', error: 'error' };
+  let volHoldUntil = 0; // während des Ziehens eingehende Werte ignorieren
+  let pendingMode = null; // optimistische Auswahl bis zur Bestätigung
+
+  function setVolumeUI(v) {
+    const pct = Math.max(0, Math.min(100, Number(v) || 0));
+    el.volSlider.style.setProperty('--pct', `${pct}%`);
+    setText(el.volVal, `${pct} %`);
+  }
+
+  function renderMonitor(mon) {
+    if (!mon) return;
+    const mode = pendingMode ?? mon.mode;
+    setData(el.monitorPanel, 'mode', mode);
+    setData(el.monitorPanel, 'state', mon.state);
+    setData(el.monitorPanel, 'muted', mon.muted ? 1 : 0);
+
+    const modeDisabled = !wsUp || busy.has('monitor');
+    for (const b of el.monitorModes.querySelectorAll('button')) {
+      const on = String(b.dataset.mode === mode);
+      if (b.getAttribute('aria-checked') !== on) b.setAttribute('aria-checked', on);
+      if (b.disabled !== modeDisabled) b.disabled = modeDisabled;
+    }
+
+    setText(el.monitorOut, mon.output ? 'AUX-Ausgang' : 'AUX nicht gefunden');
+    el.monitorOut.title = mon.output || '';
+
+    const hasSink = mon.volume != null;
+    const volDisabled = !wsUp || !hasSink;
+    if (el.volSlider.disabled !== volDisabled) el.volSlider.disabled = volDisabled;
+    if (el.muteBtn.disabled !== volDisabled) el.muteBtn.disabled = volDisabled;
+    if (!hasSink) {
+      setText(el.volVal, '—');
+    } else if (performance.now() > volHoldUntil) {
+      if (el.volSlider.value !== String(mon.volume)) el.volSlider.value = String(mon.volume);
+      setVolumeUI(mon.volume);
+    }
+    const muted = !!mon.muted;
+    if (el.muteBtn.getAttribute('aria-pressed') !== String(muted)) el.muteBtn.setAttribute('aria-pressed', String(muted));
+    el.muteBtn.setAttribute('aria-label', muted ? 'Stummschaltung aufheben' : 'Kopfhörer stumm schalten');
+    setIcon(el.muteBtn, muted ? 'i-mute' : 'i-volume');
+
+    let text = mon.detail || (mode === 'off' ? 'Abhören aus' : 'Wird gestartet …');
+    let tone = MON_TONE[mon.state] || 'muted';
+    if (pendingMode && pendingMode !== mon.mode) { text = 'Wird umgeschaltet …'; tone = 'warn'; }
+    else if (mon.state === 'running' && muted) { text += ' · stumm'; tone = 'muted'; }
+    setText(el.monitorStatusText, text);
+    setData(el.monitorStatus, 'tone', tone);
+    el.monitorStatus.title = mode === 'live' && mon.url ? mon.url : (mon.input ? `Eingang: ${mon.input}` : '');
+  }
+
+  function renderWsStatus() {
+    setData(el.sysWs, 'tone', wsUp ? 'ok' : 'error');
+    setText(el.sysWsText, wsUp ? 'verbunden' : 'getrennt');
+  }
+
+  // ===================================================================
+  // 7. Aktionen & Bindings
+  // ===================================================================
+  async function run(key, fn) {
+    if (busy.has(key)) return;
+    busy.add(key);
+    render();
+    try {
+      await fn();
+    } catch (err) {
+      Toasts.show('error', err.message || 'Unbekannter Fehler');
+    } finally {
+      busy.delete(key);
+      render();
+    }
+  }
+
+  bindAction(el.streamBtn, {
+    duration: 900,
+    onTap: () => {
+      if (!S) return;
+      if (S.stream.state === 'connecting') {
+        run('stream', () => api('/api/stream/stop', {}));
+      } else if (S.stream.state === 'disconnected') {
+        run('stream', () => api('/api/stream/start', { server: S.servers?.selected || null }));
+      }
+    },
+    onHold: () => run('stream', () => api('/api/stream/stop', {})),
+  });
+
+  // --- Abhören --------------------------------------------------------
+  el.monitorModes.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-mode]');
+    if (!b || b.disabled || !S?.monitor) return;
+    const mode = b.dataset.mode;
+    if (mode === (pendingMode ?? S.monitor.mode)) return;
+    pendingMode = mode;
+    render();
+    run('monitor', async () => {
+      try {
+        await api('/api/monitor/mode', { mode });
+        S.monitor.mode = mode;
+      } finally {
+        pendingMode = null;
+      }
+    });
+  });
+
+  let volTimer = null;
+  let volQueued = null;
+  let volInflight = false;
+  async function flushVolume() {
+    volTimer = null;
+    if (volQueued == null || volInflight) return;
+    const v = volQueued;
+    volQueued = null;
+    volInflight = true;
+    try {
+      await api('/api/monitor/volume', { volume: v });
+      if (S?.monitor) S.monitor.volume = v;
+    } catch (err) {
+      Toasts.show('error', err.message);
+    } finally {
+      volInflight = false;
+      if (volQueued != null) flushVolume();
+    }
+  }
+  el.volSlider.addEventListener('input', () => {
+    volHoldUntil = performance.now() + 1500;
+    setVolumeUI(el.volSlider.value);
+    volQueued = Number(el.volSlider.value);
+    if (!volTimer && !volInflight) volTimer = setTimeout(flushVolume, 80); // ~12 Updates/s beim Ziehen
+  });
+  el.volSlider.addEventListener('change', () => { volHoldUntil = performance.now() + 1200; });
+
+  el.muteBtn.addEventListener('click', () => {
+    if (!S?.monitor) return;
+    const next = !S.monitor.muted;
+    run('mute', async () => {
+      await api('/api/monitor/mute', { muted: next });
+      S.monitor.muted = next;
+    });
+  });
+
+  const restartAction = () => run('restart', () => api('/api/engine/restart', {}));
+  bindAction(el.restartBtn, { duration: 1300, onHold: restartAction });
+  bindAction(el.restartInline, { duration: 1300, onHold: restartAction });
+
+  $('metaForm').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const input = el.metaInput;
+    const title = input.value.trim();
+    if (!title) {
+      input.classList.remove('shake');
+      void input.offsetWidth;
+      input.classList.add('shake');
+      return;
+    }
+    if (el.metaBtn.disabled) return;
+    run('meta', async () => {
+      const res = await api('/api/metadata', { title });
+      if (input.value.trim() === title) input.value = '';
+      input.blur(); // virtuelle Tastatur schließen
+      const offline = S?.stream.state !== 'live';
+      Toasts.show('success', `Titel gesendet: ${res.title}${offline ? ' (Stream offline)' : ''}`);
+    });
+  });
+
+  // --- Server-Auswahl -------------------------------------------------
+  const sheet = $('serverSheet');
+  const backdrop = $('sheetBackdrop');
+
+  function renderServerList() {
+    const servers = S?.servers || { items: [] };
+    const list = $('serverList');
+    list.replaceChildren(...servers.items.map((s) => {
+      const selected = s.name === servers.selected;
+      const meta = [
+        s.address ? `${s.address}${s.port ? `:${s.port}` : ''}${s.mount || ''}` : 'Adresse fehlt',
+        s.user ? `Benutzer ${s.user}` : null,
+      ].filter(Boolean).join(' · ');
+      return h('li', {},
+        h('button', {
+          class: 'server-item', type: 'button', role: 'option', 'aria-selected': String(selected),
+          onclick: () => selectServer(s.name),
+        },
+        h('span', { class: 'srv-ico' }, icon('i-server')),
+        h('span', { class: 'srv-main' },
+          h('span', { class: 'srv-name' }, s.name),
+          h('span', { class: 'srv-meta' }, meta)),
+        h('span', { class: 'srv-tags' },
+          h('span', { class: 'tag' }, s.type),
+          s.tls ? h('span', { class: 'tag tag-tls' }, 'TLS') : null,
+          icon('i-check', 'ico check'))));
+    }));
+    const note = $('sheetNote');
+    note.hidden = !servers.error;
+    note.textContent = servers.error || '';
+    setText($('sheetFoot'), servers.path ? `Quelle: ${servers.path}` : '');
+  }
+
+  function openSheet() {
+    if (!S) return;
+    if (el.serverPicker.dataset.locked === '1') {
+      Toasts.show('info', 'Server-Wechsel ist nur bei getrenntem Stream möglich', { duration: 2600 });
+      return;
+    }
+    renderServerList();
+    backdrop.hidden = false;
+    sheet.hidden = false;
+    el.serverPicker.setAttribute('aria-expanded', 'true');
+    const sel = sheet.querySelector('[aria-selected="true"]') || sheet.querySelector('.server-item');
+    sel?.focus({ preventScroll: true });
+  }
+  function closeSheet() {
+    sheet.hidden = true;
+    backdrop.hidden = true;
+    el.serverPicker.setAttribute('aria-expanded', 'false');
+  }
+  function selectServer(name) {
+    if (name === S?.servers?.selected) { closeSheet(); return; }
+    run('server', async () => {
+      await api('/api/servers/select', { name });
+      if (S) S.servers.selected = name; // sofortiges Feedback, WS bestätigt
+      render();
+      closeSheet();
+      Toasts.show('success', `Server-Profil: ${name}`, { duration: 2400 });
+    });
+  }
+
+  el.serverPicker.addEventListener('click', openSheet);
+  backdrop.addEventListener('click', closeSheet);
+  $('sheetClose').addEventListener('click', closeSheet);
+  $('reloadServers').addEventListener('click', () => run('reload', async () => {
+    const res = await api('/api/servers/reload', {});
+    if (S && res?.servers) S.servers = res.servers;
+    renderServerList();
+    render();
+    Toasts.show('info', `${res?.servers?.items?.length ?? 0} Server-Profile geladen`, { duration: 2400 });
+  }));
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !sheet.hidden) closeSheet();
+  });
+
+  // --- Uhr, Timer, Watchdog -------------------------------------------
+  const clock = $('clock');
+  let lastClock = '';
+  setInterval(() => {
+    tickTimers();
+    const now = new Date();
+    const t = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
+    if (t !== lastClock) { lastClock = t; clock.textContent = t; clock.dateTime = now.toISOString(); }
+  }, 200);
+
+  setInterval(() => Live.watchdog(), 2000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !Live.ws) Live.connect();
+  });
+  window.addEventListener('online', () => { if (!Live.ws) Live.connect(); });
+
+  // Erstzustand per REST (falls WS-Handshake etwas dauert), dann Live-Daten
+  api('/api/state').then((data) => { if (!S) { S = data; render(); } }).catch(() => { /* WS übernimmt */ });
+  Live.connect();
+})();

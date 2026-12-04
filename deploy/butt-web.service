@@ -1,0 +1,27 @@
+# Web-Interface (FastAPI + Uvicorn)
+# Ziel: /etc/systemd/system/butt-web.service
+# __USER__ und __UID__ werden bei der Installation ersetzt (siehe README).
+
+[Unit]
+Description=BUTT Web Control
+After=network-online.target sound.target butt-engine.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+SupplementaryGroups=audio
+WorkingDirectory=/opt/butt-web/backend
+EnvironmentFile=-/etc/default/butt-web
+Environment=PYTHONUNBUFFERED=1
+# VU-Meter, Abhören (pactl) und Live-Wiedergabe (ffmpeg) laufen über PipeWire
+Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+ExecStart=/opt/butt-web/venv/bin/python main.py
+Restart=always
+RestartSec=2
+
+# Bewusst KEIN NoNewPrivileges=yes – sonst scheitert der Engine-Neustart per sudo.
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

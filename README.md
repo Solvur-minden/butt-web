@@ -1,0 +1,231 @@
+# BUTT Web Control
+
+Touch- und Desktop-taugliche Studio-Oberfläche für eine im Hintergrund laufende
+**BUTT**-Instanz (Broadcast Using This Tool) auf dem Raspberry Pi 4 – mit
+Abhören über die Kopfhörerbuchse des Pi.
+
+```
+ Browser / Kiosk ──HTTP+WS──▶ FastAPI (butt-web.service, :8080)
+                                 │  butt -a 127.0.0.1 -p 1256 -S/-s/-d/-u
+                                 ├──────────────────────────▶ BUTT (butt-engine.service, Xvfb)
+                                 │                               ▲
+   USB-Stick (Mikro/Line) ──▶ PipeWire ──────────────────────────┘  Gerät "pipewire"
+                                 ├──▶ VU-Meter (Web)
+                                 └──▶ Abhören ──▶ AUX-Kopfhörerbuchse des Pi
+                                        Eingang direkt (Loopback, ~20 ms)
+                                        oder Live-Stream vom Server (ffmpeg, verzögert)
+```
+
+## Projektstruktur
+
+```
+butt-web/
+├── backend/
+│   ├── main.py             FastAPI-App, REST, WebSocket-Hub, Static-Serving
+│   ├── butt_controller.py  BUTT-CLI, Status-Polling, Zustandsautomat, systemd
+│   ├── monitor.py          Abhören über AUX: Eingang direkt / Live-Stream, Lautstärke
+│   ├── audio_meter.py      L/R-Pegel (Peak/RMS dBFS), Hotplug-Reconnect
+│   ├── buttrc.py           Server-Profile aus ~/.buttrc (ohne Passwörter)
+│   └── settings.py         Konfiguration über Umgebungsvariablen
+├── frontend/
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js              Canvas-VU-Meter, Live-Verbindung, Bedienlogik
+├── install.sh              Installer & Updater (curl … | bash)
+├── deploy/
+│   ├── butt-engine.service BUTT headless als Dienst
+│   ├── butt-web.service    Web-Interface als Dienst
+│   ├── butt-web.env        → /etc/default/butt-web
+│   └── sudoers-butt-web    → /etc/sudoers.d/butt-web (nur Engine-Neustart)
+├── dev/
+│   ├── fake_butt.py        simulierter BUTT für die Entwicklung
+│   └── buttrc.example
+└── requirements.txt
+```
+
+## Schnellinstallation (empfohlen)
+
+Im Terminal des Pi als normaler Benutzer (nicht als root):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Solvur-minden/butt-web/main/install.sh | bash
+```
+
+Der Installer richtet alles ein (Pakete, Audio, BUTT-Server-Profil, Dienste) und startet
+BUTT und die Oberfläche. **Update:** denselben Befehl erneut ausführen – die Einstellungen in
+`/etc/default/butt-web` und `~/.buttrc` bleiben erhalten.
+
+## Manuelle Installation auf Raspberry Pi OS (mit PipeWire)
+
+Nur nötig, wenn du den Installer nicht verwenden willst.
+Alle Befehle als normaler Benutzer; `$USER` und `$(id -u)` werden automatisch eingesetzt.
+
+**1. Pakete**
+
+```bash
+sudo apt update
+sudo apt install -y butt xvfb python3-venv libportaudio2 ffmpeg pulseaudio-utils unzip
+```
+
+**2. USB-Stick als Eingang prüfen**
+
+```bash
+sudo arecord -l        # muss "USB Audio Device" als CAPTURE-Gerät zeigen
+pactl list short sources   # muss eine alsa_input.usb-… Quelle zeigen
+```
+
+Fehlt der Stick und `sudo dmesg | grep snd-usb` meldet `cannot find the slot for index 0`,
+die Zeile `options snd-usb-audio index=0` in `/etc/modprobe.d/` auskommentieren und neu starten.
+
+**3. PipeWire auch ohne Desktop-Anmeldung starten**
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+**4. BUTT einmalig einrichten** (am Desktop oder per VNC, siehe Fehlersuche)
+
+- Server-Profile anlegen (Adresse, Port, Mount, Passwort)
+- *Settings → Audio*: Gerät **pipewire** wählen
+- *Settings → Main*: „Check for updates“ deaktivieren (Dialoge blockieren den Headless-Betrieb)
+- *Save settings*, danach BUTT am Desktop **schließen** (sonst zwei Instanzen auf Port 1256)
+
+Läuft noch eine andere Streaming-App (z. B. StreamPi) als Dienst, diese vorher stoppen und
+deaktivieren – sie würde Eingang und Kopfhörerbuchse ebenfalls benutzen.
+
+**5. Projekt und Python-Umgebung**
+
+```bash
+cd ~ && unzip -o butt-web.zip
+sudo mkdir -p /opt/butt-web && sudo chown "$USER": /opt/butt-web
+cp -r ~/butt-web/backend ~/butt-web/frontend ~/butt-web/deploy ~/butt-web/requirements.txt /opt/butt-web/
+python3 -m venv /opt/butt-web/venv
+/opt/butt-web/venv/bin/pip install -r /opt/butt-web/requirements.txt
+```
+
+**6. Dienste, Konfiguration und Rechte installieren**
+
+```bash
+cd /opt/butt-web/deploy
+for f in butt-engine.service butt-web.service; do
+  sed "s/__USER__/$USER/g; s/__UID__/$(id -u)/g" "$f" | sudo tee /etc/systemd/system/"$f" >/dev/null
+done
+sed "s/__USER__/$USER/g" butt-web.env | sudo tee /etc/default/butt-web >/dev/null
+sed "s/__USER__/$USER/g" sudoers-butt-web | sudo tee /etc/sudoers.d/butt-web >/dev/null
+sudo chmod 0440 /etc/sudoers.d/butt-web && sudo visudo -cf /etc/sudoers.d/butt-web
+```
+
+**7. Starten und prüfen**
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now butt-engine.service butt-web.service
+systemctl status butt-engine butt-web --no-pager
+curl -s localhost:8080/api/health
+```
+
+Die Oberfläche ist jetzt unter `http://<pi-adresse>:8080/` erreichbar.
+
+**8. Kiosk-Modus (optional, Touchscreen am Pi)**
+
+In `~/.config/labwc/autostart` eintragen:
+
+```bash
+chromium --kiosk --noerrdialogs --disable-infobars --incognito "http://localhost:8080/?kiosk=1" &
+```
+
+Unter Bookworm heißt das Programm ggf. `chromium-browser`. `?kiosk=1` blendet den Mauszeiger aus.
+
+## Konfiguration (`/etc/default/butt-web`)
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `BUTT_BIN` | auto | `butt-client`, sonst `butt` |
+| `BUTT_HOST` / `BUTT_PORT` | `127.0.0.1` / `1256` | Command-Server von BUTT |
+| `BUTT_CONFIG` | `~/.buttrc` | Quelle der Server-Profile (wird bei Änderung neu geladen) |
+| `BUTT_POLL_INTERVAL` | `1.0` | Status-Abfrage in s (BUTT erlaubt max. 1/s) |
+| `BUTT_CONNECT_TIMEOUT` | `20` | Warnung, wenn „Verbinde …“ länger dauert |
+| `BUTT_SERVICE` | `butt-engine.service` | leer = kein systemd-Dienst |
+| `BUTT_RESTART_CMD` | `sudo -n … restart …` | leer = Neustart-Button deaktiviert |
+| `AUDIO_DEVICE` | `pipewire` | Eingang fürs VU-Meter, `demo` = Testsignal |
+| `METER_HZ` | `40` | WebSocket-Rate der Pegel (10–60) |
+| `METER_CLIP_DBFS` | `-0.3` | Schwelle der Clip-LED |
+| `MONITOR_SINK` | auto (bcm2835) | PipeWire-Ausgang fürs Abhören (`pactl list short sinks`) |
+| `MONITOR_SOURCE` | Standardquelle | Eingang fürs direkte Abhören (`pactl list short sources`) |
+| `MONITOR_STREAM_URL` | aus Server-Profil | Adresse für „Live-Stream“, falls abweichend |
+| `MONITOR_LATENCY_MS` | `20` | Latenz beim direkten Abhören |
+| `MONITOR_DEFAULT_MODE` | `off` | Abhören nach dem Start: `off`, `input`, `live` |
+| `WEB_HOST` / `WEB_PORT` | `0.0.0.0` / `8080` | `127.0.0.1` = nur lokaler Kiosk |
+| `WEB_TOKEN` | – | Zugriffsschutz: einmal `/?token=…` öffnen, wird im Browser gemerkt |
+
+Nach Änderungen: `sudo systemctl restart butt-web`.
+
+## Bedienung
+
+- **Stream starten** – Tippen. Verbindet mit dem gewählten Server-Profil (`butt -s "<Name>"`).
+- **Stream beenden / Engine-Neustart** – *gedrückt halten*, bis der Balken voll ist.
+- **Server-Profil** – oben mittig; nur im getrennten Zustand wechselbar.
+- **Titel** – Eingabe + Enter oder *Senden*; zuletzt gesendete Titel lassen sich antippen.
+- **Abhören** – Kopfhörer an der 3,5-mm-Buchse des Pi:
+  - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
+  - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
+  - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst.
+- **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
+- Der Engine-Neustart ist gesperrt, solange gesendet wird.
+
+## Fehlersuche
+
+```bash
+journalctl -u butt-web -f            # Web-Interface (inkl. Abhören)
+journalctl -u butt-engine -f         # BUTT
+butt -a 127.0.0.1 -p 1256 -S         # BUTT direkt abfragen
+pactl list short sinks               # Ausgänge (AUX = …bcm2835…)
+pactl list short sources             # Eingänge (USB = alsa_input.usb-…)
+```
+
+| Symptom | Ursache / Lösung |
+|---|---|
+| Kein Pegel, „Kein Eingang gefunden“ | USB-Stick nicht als Soundkarte erkannt → Schritt 2 |
+| „PipeWire nicht erreichbar“ | Linger fehlt (Schritt 3) oder `XDG_RUNTIME_DIR` falsch (`id -u` prüfen) |
+| „AUX nicht gefunden“ | `snd_bcm2835.enable_headphones=1` nötig; Ausgangsname per `MONITOR_SINK` setzen |
+| Live-Stream: „nicht online“ | Stream läuft nicht oder Mount stimmt nicht → `MONITOR_STREAM_URL` setzen |
+| „pactl fehlt“ / „ffmpeg fehlt“ | Pakete aus Schritt 1 installieren |
+| Engine offline direkt nach dem Start | BUTT hängt in einem Dialog (Update-Hinweis, Config-Fehler) → per VNC nachsehen |
+| Neustart: „Keine Berechtigung“ | sudoers-Datei fehlt oder Benutzername falsch (Schritt 6) |
+| Server-Liste leer | `BUTT_CONFIG` zeigt auf eine andere Datei als `-c` in butt-engine.service |
+
+**BUTT-Oberfläche headless ansehen** (z. B. für Einstellungen):
+
+```bash
+sudo apt install -y x11vnc
+x11vnc -display :99 -localhost -once        # auf dem Pi
+ssh -L 5900:localhost:5900 <user>@<pi>       # am Rechner, dann VNC-Viewer auf localhost:5900
+```
+
+## Entwicklung ohne Pi
+
+```bash
+pip install -r requirements.txt
+chmod +x dev/fake_butt.py
+cd backend
+BUTT_BIN=../dev/fake_butt.py BUTT_CONFIG=../dev/buttrc.example \
+BUTT_SERVICE= AUDIO_DEVICE=demo WEB_PORT=8080 python main.py
+```
+
+Ohne PipeWire zeigt der Abhör-Bereich einen Fehler, der Rest läuft normal.
+`touch /tmp/fake-butt.down` simuliert eine ausgefallene Engine. API-Doku: `http://localhost:8080/api/docs`.
+
+## API
+
+| Methode | Pfad | Body |
+|---|---|---|
+| GET | `/api/state` · `/api/health` | – |
+| POST | `/api/stream/start` | `{"server": "Name"}` (optional) |
+| POST | `/api/stream/stop` | – |
+| POST | `/api/metadata` | `{"title": "…"}` |
+| POST | `/api/monitor/mode` | `{"mode": "off" \| "input" \| "live"}` |
+| POST | `/api/monitor/volume` | `{"volume": 0–100}` |
+| POST | `/api/monitor/mute` | `{"muted": true}` |
+| POST | `/api/servers/select` | `{"name": "…"}` |
+| POST | `/api/servers/reload` · `/api/engine/restart` | – |
+| WS | `/ws` | Nachrichten `state`, `toast`, `m` (Pegel) |

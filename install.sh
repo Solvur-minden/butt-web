@@ -1,0 +1,259 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  BUTT Web Control – Installer & Updater für Raspberry Pi OS
+#
+#  Erstinstallation UND Update mit demselben Befehl (als normaler Benutzer):
+#    curl -fsSL https://raw.githubusercontent.com/Solvur-minden/butt-web/main/install.sh | bash
+#
+#  Was passiert:
+#    1. Pakete (BUTT, Xvfb, ffmpeg, PipeWire-Werkzeuge, Python)
+#    2. Programm nach /opt/butt-web (Git) + Python-Umgebung
+#    3. Audio: PipeWire-Sitzung dauerhaft, USB-Stick-Blockade lösen
+#    4. BUTT-Konfiguration prüfen bzw. Server-Profil abfragen
+#    5. systemd-Dienste butt-engine + butt-web einrichten und starten
+# =====================================================================
+set -euo pipefail
+
+REPO_URL="${BUTT_WEB_REPO:-https://github.com/Solvur-minden/butt-web.git}"
+BRANCH="${BUTT_WEB_BRANCH:-main}"
+APP_DIR="${BUTT_WEB_DIR:-/opt/butt-web}"
+
+B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; D=$'\e[2m'; N=$'\e[0m'
+step() { printf '\n%s==> %s%s\n' "$B" "$*" "$N"; }
+ok()   { printf '%s  ✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '%s  !%s %s\n' "$Y" "$N" "$*"; WARNINGS+=("$*"); }
+die()  { printf '\n%s  ✗ %s%s\n\n' "$R" "$*" "$N" >&2; exit 1; }
+has_tty() { (exec </dev/tty) 2>/dev/null; }
+ask() { # ask VAR "Frage" "Vorschlag"
+  local __var=$1 __prompt=$2 __def=$3 __ans=""
+  read -rp "    $__prompt [$__def]: " __ans </dev/tty || true
+  printf -v "$__var" '%s' "${__ans:-$__def}"
+}
+yes_no() { # yes_no "Frage" → 0 bei Ja (Standard: Ja)
+  local __ans=""
+  read -rp "    $1 [J/n]: " __ans </dev/tty || true
+  [[ ! "$__ans" =~ ^[nN] ]]
+}
+
+WARNINGS=()
+NEED_REBOOT=0
+
+# Alles in main(): Bash liest so das komplette Skript ein, bevor es startet –
+# wichtig bei "curl … | bash", damit kein Befehl Teile des Skripts von stdin schluckt.
+main() {
+
+# --------------------------------------------------------------------- #
+[ "$(id -u)" -ne 0 ] || die "Bitte als normaler Benutzer starten (ohne sudo) – sudo wird intern verwendet."
+command -v apt-get >/dev/null || die "Dieses Skript ist für Raspberry Pi OS / Debian gedacht."
+RUN_USER="$(id -un)"
+RUN_UID="$(id -u)"
+RUN_HOME="$HOME"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$RUN_UID}"
+
+printf '%sBUTT Web Control – Installation für %s%s\n' "$B" "$RUN_USER" "$N"
+sudo -v || die "sudo-Rechte erforderlich"
+
+# --------------------------------------------------------------------- #
+step "1/5  Pakete installieren"
+sudo apt-get update -qq
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+  git curl butt xvfb python3-venv libportaudio2 ffmpeg pulseaudio-utils alsa-utils >/dev/null
+ok "BUTT, Xvfb, ffmpeg, pactl, Python"
+
+# --------------------------------------------------------------------- #
+step "2/5  Programm herunterladen"
+if [ -d "$APP_DIR/.git" ]; then
+  GIT_TERMINAL_PROMPT=0 git -C "$APP_DIR" fetch -q --depth 1 origin "$BRANCH" \
+    || die "Update fehlgeschlagen – ist $REPO_URL erreichbar (öffentlich)?"
+  git -C "$APP_DIR" reset -q --hard "origin/$BRANCH"
+  ok "Aktualisiert auf $(git -C "$APP_DIR" log -1 --format='%h – %s')"
+else
+  if [ -e "$APP_DIR" ]; then
+    BACKUP="$APP_DIR.alt-$(date +%Y%m%d-%H%M%S)"
+    sudo mv "$APP_DIR" "$BACKUP"
+    warn "Alte Installation verschoben nach $BACKUP"
+  fi
+  sudo mkdir -p "$APP_DIR"
+  sudo chown "$RUN_USER": "$APP_DIR"
+  GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 -b "$BRANCH" "$REPO_URL" "$APP_DIR" \
+    || die "Download fehlgeschlagen – ist das GitHub-Repo öffentlich?"
+  ok "Installiert nach $APP_DIR"
+fi
+
+[ -x "$APP_DIR/venv/bin/python" ] || python3 -m venv "$APP_DIR/venv"
+"$APP_DIR/venv/bin/pip" install -q --disable-pip-version-check -r "$APP_DIR/requirements.txt"
+ok "Python-Umgebung bereit"
+
+# --------------------------------------------------------------------- #
+step "3/5  Audio einrichten"
+sudo loginctl enable-linger "$RUN_USER"
+ok "PipeWire läuft auch ohne Desktop-Anmeldung"
+
+# USB-Audio war bei manchen Installationen fest auf Kartenplatz 0 gelegt → Stick fällt aus
+USB_PIN_FILES=$(grep -rlsE '^[[:space:]]*options[[:space:]]+snd[-_]usb[-_]audio.*index=0' /etc/modprobe.d/ || true)
+if [ -n "$USB_PIN_FILES" ]; then
+  for f in $USB_PIN_FILES; do
+    sudo sed -i -E 's/^([[:space:]]*options[[:space:]]+snd[-_]usb[-_]audio.*index=0.*)$/# \1   # deaktiviert von butt-web/' "$f"
+  done
+  warn "USB-Audio war auf Kartenplatz 0 festgelegt – Eintrag deaktiviert ($USB_PIN_FILES)"
+  if sudo modprobe -r snd-usb-audio 2>/dev/null && sudo modprobe snd-usb-audio 2>/dev/null; then
+    sleep 3
+    ok "USB-Audio-Treiber neu geladen"
+  else
+    NEED_REBOOT=1
+  fi
+fi
+
+if arecord -l 2>/dev/null | grep -qi "usb"; then
+  ok "USB-Eingang erkannt: $(arecord -l 2>/dev/null | grep -i usb | head -1 | sed -E 's/.*: ([^[]+)\[.*/\1/' | xargs)"
+elif [ "$NEED_REBOOT" -eq 0 ]; then
+  warn "Kein USB-Eingang erkannt – ist der USB-Stick angeschlossen?"
+fi
+
+if pactl info >/dev/null 2>&1; then
+  if pactl list short sinks 2>/dev/null | grep -q bcm2835; then
+    ok "Kopfhörerbuchse (AUX) gefunden"
+  else
+    warn "Kopfhörerbuchse (AUX) nicht in PipeWire gefunden – Abhören evtl. nicht möglich"
+  fi
+else
+  warn "PipeWire antwortet noch nicht – nach einem Neustart erneut prüfen"
+fi
+
+# --------------------------------------------------------------------- #
+step "4/5  BUTT-Konfiguration"
+BUTTRC="$RUN_HOME/.buttrc"
+if [ -f "$BUTTRC" ] && grep -qE '^[[:space:]]*num_of_srv[[:space:]]*=[[:space:]]*[1-9]' "$BUTTRC"; then
+  ok "Vorhanden: $BUTTRC ($(grep -E '^[[:space:]]*srv_ent' "$BUTTRC" | head -1 | cut -d= -f2- | xargs))"
+  # Update-Dialoge würden BUTT im Hintergrund blockieren
+  if grep -qE '^[[:space:]]*check_for_update[[:space:]]*=[[:space:]]*1' "$BUTTRC"; then
+    sed -i -E 's/^([[:space:]]*check_for_update[[:space:]]*=).*/\1 0/' "$BUTTRC"
+    ok "Update-Prüfung in BUTT deaktiviert"
+  fi
+elif has_tty; then
+  echo "    In BUTT ist noch kein Server eingerichtet. Bitte Zugangsdaten eingeben"
+  echo "    ${D}(Enter übernimmt den Vorschlag in Klammern)${N}"
+  ask SRV_NAME "Profilname" "Segenswelle"
+  ask SRV_ADDR "Server-Adresse" "segenswelle.de"
+  ask SRV_PORT "Port" "8000"
+  ask SRV_MOUNT "Mountpoint" "/mgmk"
+  ask SRV_USER "Benutzer" "source"
+  SRV_PASS=""
+  while [ -z "$SRV_PASS" ]; do
+    read -rsp "    Passwort: " SRV_PASS </dev/tty || true
+    echo
+  done
+  SRV_NAME="$(printf '%s' "$SRV_NAME" | tr -d ';[]')"
+  SRV_ADDR="$(printf '%s' "$SRV_ADDR" | sed -E 's#^[a-zA-Z]+://##; s#/+$##')"
+  [[ "$SRV_MOUNT" == /* ]] || SRV_MOUNT="/$SRV_MOUNT"
+  [[ "$SRV_PORT" =~ ^[0-9]+$ ]] || die "Port muss eine Zahl sein"
+  [ -f "$BUTTRC" ] && cp "$BUTTRC" "$BUTTRC.alt-$(date +%Y%m%d-%H%M%S)"
+  umask 077
+  cat > "$BUTTRC" <<EOF
+#This is a configuration file for butt (broadcast using this tool)
+# Angelegt von butt-web/install.sh – weitere Einstellungen in der BUTT-Oberfläche
+
+[main]
+num_of_srv = 1
+server = $SRV_NAME
+srv_ent = $SRV_NAME
+num_of_icy = 0
+check_for_update = 0
+connect_at_startup = 0
+
+[$SRV_NAME]
+address = $SRV_ADDR
+port = $SRV_PORT
+password = $SRV_PASS
+type = 1
+tls = 0
+mount = $SRV_MOUNT
+usr = $SRV_USER
+EOF
+  umask 022
+  unset SRV_PASS
+  ok "Server-Profil '$SRV_NAME' angelegt (Icecast, Eingang = PipeWire-Standard)"
+else
+  warn "Kein BUTT-Server eingerichtet – Installer im Terminal erneut starten oder BUTT einmal am Desktop einrichten"
+fi
+
+# --------------------------------------------------------------------- #
+step "5/5  Dienste einrichten und starten"
+for f in butt-engine.service butt-web.service; do
+  sed "s/__USER__/$RUN_USER/g; s/__UID__/$RUN_UID/g" "$APP_DIR/deploy/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null
+done
+if [ ! -f /etc/default/butt-web ]; then
+  sed "s/__USER__/$RUN_USER/g" "$APP_DIR/deploy/butt-web.env" | sudo tee /etc/default/butt-web >/dev/null
+  ok "Konfiguration angelegt: /etc/default/butt-web"
+else
+  sudo sed -i 's/^AUDIO_DEVICE=studio_capture$/AUDIO_DEVICE=pipewire/' /etc/default/butt-web
+  ok "Konfiguration beibehalten: /etc/default/butt-web"
+fi
+TMP_SUDOERS="$(mktemp)"
+sed "s/__USER__/$RUN_USER/g" "$APP_DIR/deploy/sudoers-butt-web" > "$TMP_SUDOERS"
+if sudo visudo -cqf "$TMP_SUDOERS"; then
+  sudo install -m 0440 -o root -g root "$TMP_SUDOERS" /etc/sudoers.d/butt-web
+  ok "Engine-Neustart aus der Oberfläche erlaubt"
+else
+  warn "sudoers-Regel ungültig – Engine-Neustart aus der Oberfläche nicht möglich"
+fi
+rm -f "$TMP_SUDOERS"
+
+# Ein BUTT außerhalb des Dienstes (z. B. am Desktop) belegt Port 1256
+if ! systemctl is-active -q butt-engine.service && pgrep -x butt >/dev/null; then
+  if ! has_tty || yes_no "BUTT läuft bereits (z. B. am Desktop). Beenden, damit der Dienst übernimmt?"; then
+    butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1 || true
+    sleep 2
+    pkill -x butt 2>/dev/null || true
+    ok "Laufendes BUTT beendet"
+  else
+    warn "Laufendes BUTT nicht beendet – der Dienst kann Port 1256 erst danach nutzen"
+  fi
+fi
+
+sudo systemctl daemon-reload
+sudo systemctl enable -q butt-engine.service butt-web.service
+sudo systemctl restart butt-engine.service butt-web.service
+
+WEB_PORT="$(grep -E '^WEB_PORT=' /etc/default/butt-web | cut -d= -f2 | tr -d '"' || true)"
+WEB_PORT="${WEB_PORT:-8080}"
+printf '    %swarte auf den Start …%s' "$D" "$N"
+WEB_UP=0
+ENGINE_UP=0
+for _ in $(seq 1 30); do
+  HEALTH="$(curl -fsS -m 2 "http://127.0.0.1:$WEB_PORT/api/health" 2>/dev/null || true)"
+  if [ -n "$HEALTH" ]; then
+    WEB_UP=1
+    if printf '%s' "$HEALTH" | grep -q '"engine_reachable":true'; then ENGINE_UP=1; break; fi
+  fi
+  printf '.'
+  sleep 1
+done
+echo
+[ "$WEB_UP" -eq 1 ] && ok "Web-Oberfläche läuft" || warn "Web-Oberfläche antwortet nicht – journalctl -u butt-web -n 50"
+[ "$ENGINE_UP" -eq 1 ] && ok "BUTT läuft und antwortet" || warn "BUTT antwortet noch nicht – journalctl -u butt-engine -n 50"
+
+# Andere Streaming-Dienste teilen sich Eingang und Kopfhörerbuchse
+OTHER="$(systemctl list-units --type=service --state=running --no-legend 2>/dev/null | awk '{print $1}' | grep -iE 'streampi|stream-pi' || true)"
+if [ -n "$OTHER" ]; then
+  warn "Läuft parallel: $OTHER – bei Bedarf stoppen mit: sudo systemctl disable --now $OTHER"
+fi
+
+# --------------------------------------------------------------------- #
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+printf '\n%s%s  Fertig!%s\n' "$B" "$G" "$N"
+printf '  Oberfläche:  %shttp://%s.local:%s%s' "$B" "$(hostname)" "$WEB_PORT" "$N"
+[ -n "$IP" ] && printf '   oder  http://%s:%s' "$IP" "$WEB_PORT"
+printf '\n  Update:      denselben Befehl einfach erneut ausführen\n'
+printf '  Protokoll:   journalctl -u butt-web -u butt-engine -f\n'
+if [ "${#WARNINGS[@]}" -gt 0 ]; then
+  printf '\n%s  Hinweise:%s\n' "$Y" "$N"
+  for w in "${WARNINGS[@]}"; do printf '   • %s\n' "$w"; done
+fi
+if [ "$NEED_REBOOT" -eq 1 ]; then
+  printf '\n%s  Bitte einmal neu starten, damit der USB-Stick erkannt wird:  sudo reboot%s\n' "$Y" "$N"
+fi
+echo
+}
+
+main "$@"

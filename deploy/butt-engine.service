@@ -1,0 +1,32 @@
+# BUTT als Hintergrunddienst (headless über einen virtuellen X-Server)
+# Ziel: /etc/systemd/system/butt-engine.service
+# __USER__ und __UID__ werden bei der Installation ersetzt (siehe README).
+
+[Unit]
+Description=BUTT Streaming-Engine (headless via Xvfb)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+SupplementaryGroups=audio
+WorkingDirectory=/home/__USER__
+Environment=HOME=/home/__USER__
+# BUTT nimmt über das Gerät "pipewire" auf – dafür braucht es die PipeWire-Sitzung des Benutzers
+Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+
+# BUTT ist eine FLTK-GUI-Anwendung und braucht ein Display → Xvfb (startet bei :99).
+# -p 1256 fixiert den Command-Port (sonst weicht BUTT bei Belegung auf andere Ports aus).
+ExecStart=/usr/bin/xvfb-run --auto-servernum "--server-args=-screen 0 1024x768x24 -nolisten tcp" /usr/bin/butt -c /home/__USER__/.buttrc -p 1256
+
+# Sauber beenden
+ExecStop=-/bin/sh -c '/usr/bin/butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1; sleep 2'
+
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
