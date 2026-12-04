@@ -555,8 +555,18 @@
     },
   };
 
+  let uiBuild = null; // Stand der geladenen Oberfläche
+
   function handleMessage(msg) {
     switch (msg.type) {
+      case 'hello':
+        // Nach einem Update liefert der Server neue Dateien → einmal neu laden
+        if (uiBuild && msg.build && msg.build !== uiBuild) {
+          location.reload();
+          return;
+        }
+        uiBuild = uiBuild || msg.build || null;
+        break;
       case 'm':
         meter.push(msg);
         break;

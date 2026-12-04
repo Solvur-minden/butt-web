@@ -36,6 +36,7 @@ butt-web/
 │   ├── butt-engine.service BUTT headless als Dienst
 │   ├── butt-web.service    Web-Interface als Dienst
 │   ├── butt-web.env        → /etc/default/butt-web
+│   ├── kiosk.sh            Vollbild-Oberfläche auf dem Pi-Display (Autostart)
 │   └── sudoers-butt-web    → /etc/sudoers.d/butt-web (nur Engine-Neustart)
 ├── dev/
 │   ├── fake_butt.py        simulierter BUTT für die Entwicklung
@@ -52,8 +53,18 @@ curl -fsSL https://raw.githubusercontent.com/Solvur-minden/butt-web/main/install
 ```
 
 Der Installer richtet alles ein (Pakete, Audio, BUTT-Server-Profil, Dienste) und startet
-BUTT und die Oberfläche. **Update:** denselben Befehl erneut ausführen – die Einstellungen in
-`/etc/default/butt-web` und `~/.buttrc` bleiben erhalten.
+BUTT und die Oberfläche. Beides startet danach bei jedem Hochfahren automatisch, und auf dem
+Pi-Display öffnet sich die Oberfläche im Vollbild (abschaltbar mit `BUTT_WEB_KIOSK=0 bash install.sh`).
+
+**Update:**
+
+```bash
+bash /opt/butt-web/install.sh
+```
+
+Lädt die neueste Version von GitHub, startet die Dienste neu – offene Oberflächen (auch das
+Vollbild am Pi) laden sich selbst neu. Die Einstellungen in `/etc/default/butt-web` und
+`~/.buttrc` bleiben erhalten.
 
 ## Manuelle Installation auf Raspberry Pi OS (mit PipeWire)
 
@@ -126,15 +137,18 @@ curl -s localhost:8080/api/health
 
 Die Oberfläche ist jetzt unter `http://<pi-adresse>:8080/` erreichbar.
 
-**8. Kiosk-Modus (optional, Touchscreen am Pi)**
-
-In `~/.config/labwc/autostart` eintragen:
+**8. Vollbild auf dem Pi-Display (optional)**
 
 ```bash
-chromium --kiosk --noerrdialogs --disable-infobars --incognito "http://localhost:8080/?kiosk=1" &
+chmod +x /opt/butt-web/deploy/kiosk.sh
+mkdir -p ~/.config/autostart
+printf '[Desktop Entry]\nType=Application\nName=BUTT Studio Control\nExec=/opt/butt-web/deploy/kiosk.sh\n' \
+  > ~/.config/autostart/butt-web-kiosk.desktop
 ```
 
-Unter Bookworm heißt das Programm ggf. `chromium-browser`. `?kiosk=1` blendet den Mauszeiger aus.
+`kiosk.sh` wartet auf die Oberfläche und öffnet sie in Chromium im Vollbild (eigenes Profil,
+Mauszeiger ausgeblendet). Voraussetzung: automatische Desktop-Anmeldung
+(`sudo raspi-config nonint do_boot_behaviour B4`).
 
 ## Konfiguration (`/etc/default/butt-web`)
 

@@ -4,6 +4,8 @@
 #
 #  Erstinstallation UND Update mit demselben Befehl (als normaler Benutzer):
 #    curl -fsSL https://raw.githubusercontent.com/Solvur-minden/butt-web/main/install.sh | bash
+#  oder nach der ersten Installation einfach:
+#    bash /opt/butt-web/install.sh
 #
 #  Was passiert:
 #    1. Pakete (BUTT, Xvfb, ffmpeg, PipeWire-Werkzeuge, Python)
@@ -11,6 +13,8 @@
 #    3. Audio: PipeWire-Sitzung dauerhaft, USB-Stick-Blockade lösen
 #    4. BUTT-Konfiguration prüfen bzw. Server-Profil abfragen
 #    5. systemd-Dienste butt-engine + butt-web einrichten und starten
+#    6. Oberfläche beim Hochfahren im Vollbild auf dem Pi-Display öffnen
+#       (abschaltbar mit BUTT_WEB_KIOSK=0)
 # =====================================================================
 set -euo pipefail
 
@@ -54,14 +58,14 @@ printf '%sBUTT Web Control – Installation für %s%s\n' "$B" "$RUN_USER" "$N"
 sudo -v || die "sudo-Rechte erforderlich"
 
 # --------------------------------------------------------------------- #
-step "1/5  Pakete installieren"
+step "1/6  Pakete installieren"
 sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
   git curl butt xvfb python3-venv libportaudio2 ffmpeg pulseaudio-utils alsa-utils >/dev/null
 ok "BUTT, Xvfb, ffmpeg, pactl, Python"
 
 # --------------------------------------------------------------------- #
-step "2/5  Programm herunterladen"
+step "2/6  Programm herunterladen"
 if [ -d "$APP_DIR/.git" ]; then
   GIT_TERMINAL_PROMPT=0 git -C "$APP_DIR" fetch -q --depth 1 origin "$BRANCH" \
     || die "Update fehlgeschlagen – ist $REPO_URL erreichbar (öffentlich)?"
@@ -85,7 +89,7 @@ fi
 ok "Python-Umgebung bereit"
 
 # --------------------------------------------------------------------- #
-step "3/5  Audio einrichten"
+step "3/6  Audio einrichten"
 sudo loginctl enable-linger "$RUN_USER"
 ok "PipeWire läuft auch ohne Desktop-Anmeldung"
 
@@ -121,7 +125,7 @@ else
 fi
 
 # --------------------------------------------------------------------- #
-step "4/5  BUTT-Konfiguration"
+step "4/6  BUTT-Konfiguration"
 BUTTRC="$RUN_HOME/.buttrc"
 if [ -f "$BUTTRC" ] && grep -qE '^[[:space:]]*num_of_srv[[:space:]]*=[[:space:]]*[1-9]' "$BUTTRC"; then
   ok "Vorhanden: $BUTTRC ($(grep -E '^[[:space:]]*srv_ent' "$BUTTRC" | head -1 | cut -d= -f2- | xargs))"
@@ -178,7 +182,7 @@ else
 fi
 
 # --------------------------------------------------------------------- #
-step "5/5  Dienste einrichten und starten"
+step "5/6  Dienste einrichten und starten"
 for f in butt-engine.service butt-web.service; do
   sed "s/__USER__/$RUN_USER/g; s/__UID__/$RUN_UID/g" "$APP_DIR/deploy/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null
 done
@@ -240,6 +244,44 @@ if [ -n "$OTHER" ]; then
 fi
 
 # --------------------------------------------------------------------- #
+step "6/6  Vollbild auf dem Pi-Display"
+KIOSK_NOTE=""
+if [ "${BUTT_WEB_KIOSK:-1}" = "0" ]; then
+  ok "Übersprungen (BUTT_WEB_KIOSK=0)"
+elif ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
+  warn "Chromium nicht gefunden (Pi OS Lite?) – Vollbild-Autostart übersprungen"
+else
+  chmod +x "$APP_DIR/deploy/kiosk.sh"
+  mkdir -p "$RUN_HOME/.config/autostart"
+  cat > "$RUN_HOME/.config/autostart/butt-web-kiosk.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=BUTT Studio Control
+Comment=Öffnet die BUTT-Oberfläche im Vollbild
+Exec=$APP_DIR/deploy/kiosk.sh
+Terminal=false
+X-GNOME-Autostart-enabled=true
+DESKTOP
+  ok "Oberfläche öffnet sich nach dem Hochfahren automatisch im Vollbild"
+
+  if command -v raspi-config >/dev/null && sudo raspi-config nonint do_blanking 1 >/dev/null 2>&1; then
+    ok "Bildschirm schaltet sich nicht mehr ab"
+  fi
+  if ! grep -rqsE '^[[:space:]]*autologin-user=[^[:space:]]+' /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/; then
+    warn "Automatische Desktop-Anmeldung scheint aus – einschalten mit: sudo raspi-config nonint do_boot_behaviour B4"
+  fi
+  OTHER_KIOSK="$(grep -lsiE 'kiosk' "$RUN_HOME/.config/labwc/autostart" "$RUN_HOME/.config/wayfire.ini" \
+    "$RUN_HOME"/.config/autostart/*.desktop "$RUN_HOME/.config/lxsession/LXDE-pi/autostart" \
+    /etc/xdg/lxsession/LXDE-pi/autostart 2>/dev/null | grep -v 'butt-web-kiosk' || true)"
+  if [ -n "$OTHER_KIOSK" ]; then
+    warn "Weiterer Vollbild-Autostart gefunden: $OTHER_KIOSK – sonst öffnen sich zwei Fenster"
+  fi
+  if ! pgrep -u "$RUN_USER" -f 'deploy/kiosk.sh' >/dev/null; then
+    KIOSK_NOTE="Das Vollbild erscheint nach dem nächsten Neustart (sudo reboot)."
+  fi
+fi
+
+# --------------------------------------------------------------------- #
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 printf '\n%s%s  Fertig!%s\n' "$B" "$G" "$N"
 printf '  Oberfläche:  %shttp://%s.local:%s%s' "$B" "$(hostname)" "$WEB_PORT" "$N"
@@ -249,6 +291,9 @@ printf '  Protokoll:   journalctl -u butt-web -u butt-engine -f\n'
 if [ "${#WARNINGS[@]}" -gt 0 ]; then
   printf '\n%s  Hinweise:%s\n' "$Y" "$N"
   for w in "${WARNINGS[@]}"; do printf '   • %s\n' "$w"; done
+fi
+if [ -n "$KIOSK_NOTE" ] && [ "$NEED_REBOOT" -eq 0 ]; then
+  printf '\n  %s\n' "$KIOSK_NOTE"
 fi
 if [ "$NEED_REBOOT" -eq 1 ]; then
   printf '\n%s  Bitte einmal neu starten, damit der USB-Stick erkannt wird:  sudo reboot%s\n' "$Y" "$N"

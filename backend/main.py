@@ -11,6 +11,7 @@ Start:  python main.py      (oder: uvicorn main:app --host 0.0.0.0 --port 8080)
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import hmac
 import itertools
 import json
@@ -129,6 +130,23 @@ hub = Hub()
 meter = AudioMeter(settings)
 controller = ButtController(settings, on_change=on_controller_change, on_toast=hub.toast)
 monitor = Monitor(settings, get_stream_url=monitor_url, on_change=hub.mark_dirty)
+
+
+def _ui_build() -> str:
+    """Fingerabdruck der Frontend-Dateien: ändert er sich (Update), laden
+    offene Browser – z. B. der Kiosk am Pi – die Oberfläche selbst neu."""
+    digest = hashlib.sha1()
+    try:
+        for path in sorted(settings.frontend_dir.glob("*")):
+            if path.is_file():
+                digest.update(path.name.encode())
+                digest.update(path.read_bytes())
+    except OSError:
+        pass
+    return digest.hexdigest()[:12]
+
+
+UI_BUILD = _ui_build()
 
 
 def build_state() -> dict:
@@ -365,6 +383,7 @@ async def ws_endpoint(ws: WebSocket):
     client.push_event(_dumps({
         "type": "hello",
         "version": APP_VERSION,
+        "build": UI_BUILD,
         "meter_hz": settings.meter_hz,
         "clip_dbfs": settings.clip_dbfs,
     }))
