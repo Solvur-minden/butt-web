@@ -1,5 +1,10 @@
-fastapi>=0.110,<1.0
-uvicorn>=0.29
-websockets>=12.0
+# Web-Stack auf getestete Versionen festgelegt (reproduzierbare Installation auf dem Pi)
+fastapi==0.165.1
+starlette==1.10.0
+uvicorn==0.55.0
+websockets==17.4
+# opentelemetry-api 1.46.0 bricht FastAPIs eingebaute Telemetrie (TypeError bei jeder Anfrage)
+opentelemetry-api==1.45.0
+# Audio
 numpy>=1.24
 sounddevice>=0.4.6
