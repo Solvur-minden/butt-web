@@ -356,7 +356,7 @@ Icon=butt
 Terminal=false
 Categories=AudioVideo;Audio;
 DESKTOP
-  ok "Menüeintrag „BUTT-Einstellungen“ angelegt"
+  ok "Menüeintrag 'BUTT-Einstellungen' angelegt"
 
   if command -v raspi-config >/dev/null && sudo raspi-config nonint do_blanking 1 >/dev/null 2>&1; then
     ok "Bildschirm schaltet sich nicht mehr ab"
