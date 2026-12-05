@@ -180,14 +180,14 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 ## Bedienung
 
 - **Stream starten** – Tippen. Verbindet mit dem gewählten Server-Profil (`butt -s "<Name>"`).
-- **Stream beenden / Engine-Neustart** – *gedrückt halten*, bis der Balken voll ist.
-- **Server-Profil** – oben mittig; nur im getrennten Zustand wechselbar.
-- **Titel** – Eingabe + Enter oder *Senden*; zuletzt gesendete Titel lassen sich antippen.
+- **Stream beenden / Engine-Neustart** – *gedrückt halten*, bis der Balken voll ist. Der Neustart sitzt im Server-Fenster (und erscheint automatisch, wenn BUTT nicht antwortet).
+- **Server-Profil** – im Stream-Feld antippen; nur im getrennten Zustand wechselbar.
 - **Abhören** – Kopfhörer an der 3,5-mm-Buchse des Pi:
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
   - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst.
-- **Pegel** (unter dem VU-Meter) – Eingangsverstärkung des USB-Sticks: − / + tippen = 2 %, halten = fortlaufend. Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
+- **Pegel** – Regler für die Eingangsverstärkung des USB-Sticks (Strich = 100 %). Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
+- **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
 - **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
 - Der Engine-Neustart ist gesperrt, solange gesendet wird.
 

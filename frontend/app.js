@@ -589,19 +589,18 @@
     enginePill: $('enginePill'), enginePillText: $('enginePillText'),
     serverPicker: $('serverPicker'), serverName: $('serverName'), serverDetail: $('serverDetail'),
     streamPanel: $('streamPanel'), streamStateText: $('streamStateText'), silenceBadge: $('silenceBadge'),
-    streamTimer: $('streamTimer'), streamTarget: $('streamTarget'), streamData: $('streamData'),
+    streamTimer: $('streamTimer'), streamData: $('streamData'),
     streamListeners: $('streamListeners'), streamBtn: $('streamBtn'), streamBtnLabel: $('streamBtnLabel'),
     streamBtnHint: $('streamBtnHint'), offlineCover: $('offlineCover'), offlineTitle: $('offlineTitle'),
     offlineDetail: $('offlineDetail'), restartInline: $('restartInline'),
     monitorPanel: $('monitorPanel'), monitorOut: $('monitorOut'), monitorModes: $('monitorModes'),
     muteBtn: $('muteBtn'), volSlider: $('volSlider'), volVal: $('volVal'),
     monitorStatus: $('monitorStatus'), monitorStatusText: $('monitorStatusText'),
-    nowPlaying: $('nowPlaying'), metaInput: $('metaInput'), metaBtn: $('metaBtn'), chips: $('recentChips'),
     sysEngine: $('sysEngine'), sysEngineText: $('sysEngineText'), sysService: $('sysService'),
     sysServiceText: $('sysServiceText'), sysAudio: $('sysAudio'), sysAudioText: $('sysAudioText'),
     sysWs: $('sysWs'), sysWsText: $('sysWsText'), restartBtn: $('restartBtn'),
     meterOverlay: $('meterOverlay'), meterOverlayText: $('meterOverlayText'), meterSource: $('meterSource'),
-    gainRow: $('gainRow'), gainVal: $('gainVal'), gainDown: $('gainDown'), gainUp: $('gainUp'),
+    gainRow: $('gainRow'), gainVal: $('gainVal'), gainSlider: $('gainSlider'),
   };
 
   // Timer laufen lokal weiter und werden mit jedem Zustand resynchronisiert
@@ -633,7 +632,6 @@
     return [s.type, `${host}${s.mount || ''}`].filter(Boolean).join(' · ');
   }
 
-  let chipsKey = '';
 
   function render() {
     renderWsStatus();
@@ -672,9 +670,6 @@
     el.silenceBadge.hidden = !(streamState === 'live' && st.signal_present === false && st.signal_absent);
     syncTimer(timers.stream, st.seconds, streamState === 'live');
 
-    const target = st.server || (streamState === 'disconnected' ? servers.selected : null);
-    const targetSrv = servers.items.find((s) => s.name === target);
-    setText(el.streamTarget, target ? `${target}${targetSrv?.address ? ` · ${targetSrv.address}` : ''}` : '—');
     setText(el.streamData, streamState === 'live' ? fmtBytes(st.kbytes) : '—');
     setText(el.streamListeners, st.listeners != null ? nf0.format(st.listeners) : '—');
 
@@ -711,23 +706,6 @@
 
     // --- Abhören ---------------------------------------------------------
     renderMonitor(S.monitor);
-
-    // --- Metadaten -------------------------------------------------------
-    setText(el.nowPlaying, S.song ? S.song : 'Kein Titel gesetzt');
-    el.nowPlaying.title = S.song || '';
-    el.nowPlaying.classList.toggle('has-title', !!S.song);
-    const metaDisabled = !canAct || busy.has('meta');
-    if (el.metaBtn.disabled !== metaDisabled) el.metaBtn.disabled = metaDisabled;
-
-    const recent = S.recent_titles || [];
-    const key = recent.join('\u0000');
-    if (key !== chipsKey) {
-      chipsKey = key;
-      el.chips.replaceChildren(...recent.map((t) => h('button', {
-        class: 'chip', type: 'button', title: `„${t}“ übernehmen`,
-        onclick: () => { el.metaInput.value = t; },
-      }, t)));
-    }
 
     // --- Systemleiste ----------------------------------------------------
     setData(el.sysEngine, 'tone', e.restarting ? 'warn' : !e.known ? 'muted' : e.reachable ? 'ok' : 'error');
@@ -787,11 +765,15 @@
   }
 
   // --- Eingangspegel ----------------------------------------------------
-  let gainTarget = null; // lokal gewählter Wert, bis der Server ihn bestätigt
-  let gainHoldUntil = 0;
+  let gainHoldUntil = 0; // während des Ziehens eingehende Werte ignorieren
 
   function showGain(v, db) {
-    if (v == null) { setText(el.gainVal, '—'); setData(el.gainRow, 'boost', 0); return; }
+    if (v == null) {
+      setText(el.gainVal, '—');
+      setData(el.gainRow, 'boost', 0);
+      return;
+    }
+    el.gainSlider.style.setProperty('--pct', `${(Math.min(150, v) / 150) * 100}%`);
     setText(el.gainVal, `${v} %`);
     setData(el.gainRow, 'boost', v > 100 ? 1 : 0);
     el.gainRow.title = db != null && db > -100
@@ -802,10 +784,9 @@
   function renderGain(mon) {
     const v = mon ? mon.input_volume : null;
     const disabled = !wsUp || v == null;
-    if (el.gainDown.disabled !== disabled) el.gainDown.disabled = disabled;
-    if (el.gainUp.disabled !== disabled) el.gainUp.disabled = disabled;
+    if (el.gainSlider.disabled !== disabled) el.gainSlider.disabled = disabled;
     if (performance.now() > gainHoldUntil) {
-      gainTarget = null;
+      if (v != null && el.gainSlider.value !== String(v)) el.gainSlider.value = String(v);
       showGain(v, mon ? mon.input_db : null);
     }
   }
@@ -932,7 +913,7 @@
   });
   el.volSlider.addEventListener('change', () => { volHoldUntil = performance.now() + 1200; });
 
-  // Eingangspegel: Tippen = 2 %, Halten = fortlaufend
+  // Eingangspegel-Regler (wie die Kopfhörer-Lautstärke: gebündelt ~12 Updates/s)
   let gainTimer = null;
   let gainQueued = null;
   let gainInflight = false;
@@ -953,34 +934,14 @@
       if (gainQueued != null) flushGain();
     }
   }
-  function stepGain(delta) {
-    const cur = gainTarget ?? S?.monitor?.input_volume;
-    if (cur == null) return;
-    gainTarget = Math.max(0, Math.min(150, cur + delta));
+  el.gainSlider.addEventListener('input', () => {
     gainHoldUntil = performance.now() + 1500;
-    showGain(gainTarget, null);
-    gainQueued = gainTarget;
-    if (!gainTimer && !gainInflight) gainTimer = setTimeout(flushGain, 60);
-  }
-  function bindRepeat(btn, delta) {
-    let delay = null;
-    let repeat = null;
-    const stop = () => { clearTimeout(delay); clearInterval(repeat); delay = repeat = null; };
-    btn.addEventListener('pointerdown', (e) => {
-      if (btn.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      e.preventDefault();
-      try { btn.setPointerCapture(e.pointerId); } catch { /* egal */ }
-      stepGain(delta);
-      delay = setTimeout(() => { repeat = setInterval(() => stepGain(delta), 90); }, 400);
-    });
-    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, stop));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stepGain(delta); }
-    });
-    btn.addEventListener('contextmenu', (e) => e.preventDefault());
-  }
-  bindRepeat(el.gainDown, -2);
-  bindRepeat(el.gainUp, 2);
+    const v = Number(el.gainSlider.value);
+    showGain(v, null);
+    gainQueued = v;
+    if (!gainTimer && !gainInflight) gainTimer = setTimeout(flushGain, 80);
+  });
+  el.gainSlider.addEventListener('change', () => { gainHoldUntil = performance.now() + 1200; });
 
   el.muteBtn.addEventListener('click', () => {
     if (!S?.monitor) return;
@@ -994,26 +955,6 @@
   const restartAction = () => run('restart', () => api('/api/engine/restart', {}));
   bindAction(el.restartBtn, { duration: 1300, onHold: restartAction });
   bindAction(el.restartInline, { duration: 1300, onHold: restartAction });
-
-  $('metaForm').addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const input = el.metaInput;
-    const title = input.value.trim();
-    if (!title) {
-      input.classList.remove('shake');
-      void input.offsetWidth;
-      input.classList.add('shake');
-      return;
-    }
-    if (el.metaBtn.disabled) return;
-    run('meta', async () => {
-      const res = await api('/api/metadata', { title });
-      if (input.value.trim() === title) input.value = '';
-      input.blur(); // virtuelle Tastatur schließen
-      const offline = S?.stream.state !== 'live';
-      Toasts.show('success', `Titel gesendet: ${res.title}${offline ? ' (Stream offline)' : ''}`);
-    });
-  });
 
   // --- Server-Auswahl -------------------------------------------------
   const sheet = $('serverSheet');

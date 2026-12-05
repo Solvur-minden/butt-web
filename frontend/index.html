@@ -23,6 +23,7 @@
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.2" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.05" fill="currentColor"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="7.9" r="1.05" fill="currentColor"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4.5 15.5v-3a7.5 7.5 0 0 1 15 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="3.5" y="13.5" width="4.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="16" y="13.5" width="4.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -40,16 +41,6 @@
         </div>
       </div>
 
-      <button class="server-picker" id="serverPicker" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
-        <svg class="ico"><use href="#i-server"/></svg>
-        <span class="server-picker-text">
-          <span class="server-picker-label">Server-Profil</span>
-          <span class="server-picker-name" id="serverName">—</span>
-        </span>
-        <span class="server-picker-detail" id="serverDetail"></span>
-        <svg class="ico chevron"><use href="#i-chevron"/></svg>
-        <svg class="ico lock"><use href="#i-lock"/></svg>
-      </button>
 
       <div class="topbar-right">
         <div class="pill" id="enginePill" data-tone="muted">
@@ -78,14 +69,6 @@
           <div class="peak-read"><span class="ch">L</span><span class="val" id="peakL">−∞</span></div>
           <div class="peak-read"><span class="ch">R</span><span class="val" id="peakR">−∞</span></div>
         </div>
-        <div class="gain-row" id="gainRow" title="Eingangspegel (USB-Stick)">
-          <button class="gain-btn" id="gainDown" type="button" aria-label="Eingangspegel leiser">−</button>
-          <div class="gain-val">
-            <span class="gain-k">Pegel</span>
-            <span class="gain-v" id="gainVal">—</span>
-          </div>
-          <button class="gain-btn" id="gainUp" type="button" aria-label="Eingangspegel lauter">+</button>
-        </div>
         <div class="meter-source" id="meterSource">dBFS</div>
       </section>
 
@@ -103,7 +86,19 @@
             </div>
             <div class="timer" id="streamTimer" aria-live="off">00:00:00</div>
             <dl class="facts">
-              <div><dt>Ziel</dt><dd id="streamTarget">—</dd></div>
+              <div class="fact-target">
+                <dt>Server-Profil</dt>
+                <dd>
+                  <button class="target-btn" id="serverPicker" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
+                    <span class="target-text">
+                      <span class="target-name" id="serverName">—</span>
+                      <span class="target-detail" id="serverDetail"></span>
+                    </span>
+                    <svg class="ico chevron"><use href="#i-chevron"/></svg>
+                    <svg class="ico lock"><use href="#i-lock"/></svg>
+                  </button>
+                </dd>
+              </div>
               <div><dt>Gesendet</dt><dd id="streamData">—</dd></div>
               <div><dt>Hörer</dt><dd id="streamListeners">—</dd></div>
             </dl>
@@ -134,53 +129,45 @@
           </div>
         </section>
 
-        <div class="lower">
-          <!-- Abhören über den Kopfhörerausgang (AUX) -->
-          <section class="panel monitor-panel" id="monitorPanel" data-mode="off" data-state="off" aria-label="Abhören">
-            <div class="panel-head">
-              <svg class="ico head-ico"><use href="#i-headphones"/></svg>
-              <span class="eyebrow">Abhören</span>
-              <span class="monitor-out" id="monitorOut" title="">AUX-Ausgang</span>
+        <!-- Bedienfeld: Pegel, Abhören, Kopfhörer -->
+        <section class="panel controls-panel" id="monitorPanel" data-mode="off" data-state="off" aria-label="Pegel und Abhören">
+          <div class="ctrl-row" id="gainRow">
+            <span class="ctrl-label"><svg class="ico"><use href="#i-mic"/></svg>Pegel</span>
+            <div class="slider-wrap gain-wrap">
+              <input class="slider" id="gainSlider" type="range" min="0" max="150" step="1" value="0" aria-label="Eingangspegel">
             </div>
+            <output class="vol-val" id="gainVal" for="gainSlider">—</output>
+          </div>
 
+          <div class="ctrl-row">
+            <span class="ctrl-label"><svg class="ico head-ico"><use href="#i-headphones"/></svg>Abhören</span>
             <div class="segmented" id="monitorModes" role="radiogroup" aria-label="Abhörquelle">
               <button type="button" role="radio" data-mode="off" aria-checked="true">Aus</button>
               <button type="button" role="radio" data-mode="input" aria-checked="false"><span class="seg-dot"></span>Eingang</button>
               <button type="button" role="radio" data-mode="live" aria-checked="false"><span class="seg-dot"></span>Live-Stream</button>
             </div>
+            <span class="ctrl-spacer"></span>
+          </div>
 
-            <div class="volume-row">
+          <div class="ctrl-row">
+            <span class="ctrl-label">
               <button class="btn btn-ghost btn-icon mute-btn" id="muteBtn" type="button" aria-pressed="false" aria-label="Kopfhörer stumm schalten">
                 <span class="btn-inner"><svg class="ico"><use href="#i-volume"/></svg></span>
               </button>
+              <span class="ctrl-label-text">Kopfhörer</span>
+            </span>
+            <div class="slider-wrap">
               <input class="slider" id="volSlider" type="range" min="0" max="100" step="1" value="0" aria-label="Kopfhörer-Lautstärke">
-              <output class="vol-val" id="volVal" for="volSlider">—</output>
             </div>
+            <output class="vol-val" id="volVal" for="volSlider">—</output>
+          </div>
 
-            <div class="monitor-status" id="monitorStatus" data-tone="muted">
-              <span class="dot"></span>
-              <span class="monitor-status-text" id="monitorStatusText">Abhören aus</span>
-            </div>
-          </section>
-
-          <!-- Metadaten -->
-          <section class="panel meta-panel" aria-label="Titel und Metadaten">
-            <div class="panel-head">
-              <span class="eyebrow">Titel / Sendung</span>
-            </div>
-            <div class="now-block">
-              <span class="now-label">Aktuell in BUTT</span>
-              <span class="now-title" id="nowPlaying" title="">Kein Titel gesetzt</span>
-            </div>
-            <form class="meta-form" id="metaForm" autocomplete="off">
-              <input class="input" id="metaInput" name="title" type="text" maxlength="256" placeholder="Aktuellen Titel eingeben …" enterkeyhint="send" spellcheck="false">
-              <button class="btn btn-lg btn-primary" id="metaBtn" type="submit">
-                <span class="btn-inner"><span>Senden</span><svg class="ico"><use href="#i-send"/></svg></span>
-              </button>
-            </form>
-            <div class="chips" id="recentChips" aria-label="Zuletzt gesendet"></div>
-          </section>
-        </div>
+          <div class="monitor-status" id="monitorStatus" data-tone="muted">
+            <span class="dot"></span>
+            <span class="monitor-status-text" id="monitorStatusText">Abhören aus</span>
+            <span class="monitor-out" id="monitorOut" title="">AUX-Ausgang</span>
+          </div>
+        </section>
       </div>
     </main>
 
@@ -192,10 +179,6 @@
         <div class="sys" id="sysAudio" data-tone="muted"><span class="dot"></span><span class="k">Audio</span><span class="v" id="sysAudioText">—</span></div>
         <div class="sys" id="sysWs" data-tone="muted"><span class="dot"></span><span class="k">Live-Daten</span><span class="v" id="sysWsText">verbinde …</span></div>
       </div>
-      <button class="btn btn-sm btn-ghost restart-btn" id="restartBtn" type="button" data-mode="hold">
-        <span class="hold-fill" aria-hidden="true"></span>
-        <span class="btn-inner"><svg class="ico"><use href="#i-power"/></svg><span>Engine neu starten</span></span>
-      </button>
     </footer>
 
     <!-- Verbindungsbanner -->
@@ -217,7 +200,14 @@
     </div>
     <div class="sheet-note" id="sheetNote" hidden></div>
     <ul class="server-list" id="serverList" role="listbox" aria-label="Server-Profile"></ul>
-    <div class="sheet-foot" id="sheetFoot"></div>
+    <div class="sheet-foot">
+      <span class="sheet-source" id="sheetFoot"></span>
+      <button class="btn btn-sm btn-ghost restart-btn" id="restartBtn" type="button" data-mode="hold">
+        <span class="hold-fill" aria-hidden="true"></span>
+        <span class="btn-inner"><svg class="ico"><use href="#i-power"/></svg><span>Engine neu starten</span></span>
+        <span class="btn-hint">Halten</span>
+      </button>
+    </div>
   </div>
 
   <!-- Toasts -->
