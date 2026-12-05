@@ -187,6 +187,7 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
   - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst.
+- **Pegel** (unter dem VU-Meter) – Eingangsverstärkung des USB-Sticks: − / + tippen = 2 %, halten = fortlaufend. Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
 - **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
 - Der Engine-Neustart ist gesperrt, solange gesendet wird.
 
@@ -258,6 +259,7 @@ Ohne PipeWire zeigt der Abhör-Bereich einen Fehler, der Rest läuft normal.
 | POST | `/api/monitor/mode` | `{"mode": "off" \| "input" \| "live"}` |
 | POST | `/api/monitor/volume` | `{"volume": 0–100}` |
 | POST | `/api/monitor/mute` | `{"muted": true}` |
+| POST | `/api/input/volume` | `{"volume": 0–150}` (Eingangspegel) |
 | POST | `/api/servers/select` | `{"name": "…"}` |
 | POST | `/api/servers/reload` · `/api/engine/restart` | – |
 | WS | `/ws` | Nachrichten `state`, `toast`, `m` (Pegel) |

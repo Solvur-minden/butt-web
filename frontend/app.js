@@ -601,6 +601,7 @@
     sysServiceText: $('sysServiceText'), sysAudio: $('sysAudio'), sysAudioText: $('sysAudioText'),
     sysWs: $('sysWs'), sysWsText: $('sysWsText'), restartBtn: $('restartBtn'),
     meterOverlay: $('meterOverlay'), meterOverlayText: $('meterOverlayText'), meterSource: $('meterSource'),
+    gainRow: $('gainRow'), gainVal: $('gainVal'), gainDown: $('gainDown'), gainUp: $('gainUp'),
   };
 
   // Timer laufen lokal weiter und werden mit jedem Zustand resynchronisiert
@@ -785,7 +786,32 @@
     setText(el.volVal, `${pct} %`);
   }
 
+  // --- Eingangspegel ----------------------------------------------------
+  let gainTarget = null; // lokal gewählter Wert, bis der Server ihn bestätigt
+  let gainHoldUntil = 0;
+
+  function showGain(v, db) {
+    if (v == null) { setText(el.gainVal, '—'); setData(el.gainRow, 'boost', 0); return; }
+    setText(el.gainVal, `${v} %`);
+    setData(el.gainRow, 'boost', v > 100 ? 1 : 0);
+    el.gainRow.title = db != null && db > -100
+      ? `Eingangspegel ${v} % (${db > 0 ? '+' : ''}${nf1.format(db)} dB)${v > 100 ? ' – digital verstärkt' : ''}`
+      : 'Eingangspegel (USB-Stick)';
+  }
+
+  function renderGain(mon) {
+    const v = mon ? mon.input_volume : null;
+    const disabled = !wsUp || v == null;
+    if (el.gainDown.disabled !== disabled) el.gainDown.disabled = disabled;
+    if (el.gainUp.disabled !== disabled) el.gainUp.disabled = disabled;
+    if (performance.now() > gainHoldUntil) {
+      gainTarget = null;
+      showGain(v, mon ? mon.input_db : null);
+    }
+  }
+
   function renderMonitor(mon) {
+    renderGain(mon);
     if (!mon) return;
     const mode = pendingMode ?? mon.mode;
     setData(el.monitorPanel, 'mode', mode);
@@ -905,6 +931,56 @@
     if (!volTimer && !volInflight) volTimer = setTimeout(flushVolume, 80); // ~12 Updates/s beim Ziehen
   });
   el.volSlider.addEventListener('change', () => { volHoldUntil = performance.now() + 1200; });
+
+  // Eingangspegel: Tippen = 2 %, Halten = fortlaufend
+  let gainTimer = null;
+  let gainQueued = null;
+  let gainInflight = false;
+  async function flushGain() {
+    gainTimer = null;
+    if (gainQueued == null || gainInflight) return;
+    const v = gainQueued;
+    gainQueued = null;
+    gainInflight = true;
+    try {
+      await api('/api/input/volume', { volume: v });
+      if (S?.monitor) S.monitor.input_volume = v;
+    } catch (err) {
+      Toasts.show('error', err.message);
+      gainHoldUntil = 0;
+    } finally {
+      gainInflight = false;
+      if (gainQueued != null) flushGain();
+    }
+  }
+  function stepGain(delta) {
+    const cur = gainTarget ?? S?.monitor?.input_volume;
+    if (cur == null) return;
+    gainTarget = Math.max(0, Math.min(150, cur + delta));
+    gainHoldUntil = performance.now() + 1500;
+    showGain(gainTarget, null);
+    gainQueued = gainTarget;
+    if (!gainTimer && !gainInflight) gainTimer = setTimeout(flushGain, 60);
+  }
+  function bindRepeat(btn, delta) {
+    let delay = null;
+    let repeat = null;
+    const stop = () => { clearTimeout(delay); clearInterval(repeat); delay = repeat = null; };
+    btn.addEventListener('pointerdown', (e) => {
+      if (btn.disabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.preventDefault();
+      try { btn.setPointerCapture(e.pointerId); } catch { /* egal */ }
+      stepGain(delta);
+      delay = setTimeout(() => { repeat = setInterval(() => stepGain(delta), 90); }, 400);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((ev) => btn.addEventListener(ev, stop));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); stepGain(delta); }
+    });
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  bindRepeat(el.gainDown, -2);
+  bindRepeat(el.gainUp, 2);
 
   el.muteBtn.addEventListener('click', () => {
     if (!S?.monitor) return;

@@ -60,6 +60,8 @@ class Monitor:
         self.detail: str | None = None
         self.volume: int | None = None
         self.muted: bool | None = None
+        self.input_volume: int | None = None  # Eingangspegel (PipeWire-Quelle) in %
+        self.input_db: float | None = None
         self.sink: dict | None = None
         self.source: dict | None = None
         self.url: str | None = None
@@ -144,6 +146,16 @@ class Monitor:
         await self._pactl("set-sink-mute", sink, "1" if muted else "0")
         self._set(muted=bool(muted))
 
+    async def set_input_volume(self, volume: int) -> int:
+        """Eingangspegel des USB-Eingangs (wirkt auf BUTT, Meter und Abhören)."""
+        if not self.source:
+            raise MonitorError(self._pactl_error or "Kein Eingang gefunden – USB-Stick angeschlossen?")
+        volume = max(0, min(150, int(volume)))
+        await self._pactl("set-source-volume", self.source["name"], f"{volume}%")
+        vol, db = await self._read_source_volume(self.source)
+        self._set(input_volume=vol if vol is not None else volume, input_db=db)
+        return volume
+
     def _require_sink(self) -> str:
         if not self.sink:
             raise MonitorError(self._pactl_error or "Kopfhörerausgang (AUX) nicht gefunden")
@@ -160,6 +172,8 @@ class Monitor:
             "input": self.source["description"] if self.source else None,
             "url": self.url,
             "latency_ms": self.s.monitor_latency_ms,
+            "input_volume": self.input_volume,
+            "input_db": self.input_db,
         }
 
     # ------------------------------------------------------------------ #
@@ -262,6 +276,7 @@ class Monitor:
             sink = self._pick_sink(sinks)
             source = await self._pick_source(sources)
             volume = muted = None
+            in_volume, in_db = await self._read_source_volume(source)
             if sink:
                 vol_out = await self._pactl("get-sink-volume", sink["name"])
                 m = re.search(r"(\d+)%", vol_out)
@@ -269,10 +284,22 @@ class Monitor:
                 mute_out = await self._pactl("get-sink-mute", sink["name"])
                 muted = "yes" in mute_out.lower()
             self._pactl_error = None
-            self._set(sink=sink, source=source, volume=volume, muted=muted)
+            self._set(sink=sink, source=source, volume=volume, muted=muted,
+                      input_volume=in_volume, input_db=in_db)
         except MonitorError as exc:
             self._pactl_error = exc.message
-            self._set(sink=None, source=None, volume=None, muted=None)
+            self._set(sink=None, source=None, volume=None, muted=None, input_volume=None, input_db=None)
+
+    async def _read_source_volume(self, source: dict | None) -> tuple[int | None, float | None]:
+        if not source:
+            return None, None
+        out = await self._pactl("get-source-volume", source["name"])
+        m = re.search(r"(\d+)%", out)
+        d = re.search(r"(-?inf|-?\d+(?:\.\d+)?) dB", out)
+        db = None
+        if d:
+            db = -120.0 if "inf" in d.group(1) else round(float(d.group(1)), 1)
+        return (int(m.group(1)) if m else None), db
 
     # --- Eingang direkt (Loopback) -----------------------------------------
     async def _cleanup_loopbacks(self) -> None:

@@ -348,6 +348,55 @@ input { font: inherit; }
 .peak-read .val[data-zone="amber"] { color: var(--amber); }
 .peak-read .val[data-zone="red"] { color: var(--red-hi); }
 
+/* Eingangspegel unter dem Meter */
+.gain-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+}
+.gain-btn {
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(180deg, #23262c, #1b1d22);
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 rgba(0, 0, 0, 0.6);
+  touch-action: none;
+  -webkit-touch-callout: none;
+  transition: transform 80ms var(--ease), box-shadow 80ms;
+}
+.gain-btn:active:not(:disabled),
+.gain-btn.is-pressed:not(:disabled) { transform: translateY(1px) scale(0.96); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.55); }
+.gain-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.gain-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.gain-val {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  min-width: 0;
+}
+.gain-k {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.gain-v {
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
+  white-space: nowrap;
+}
+.gain-row[data-boost="1"] .gain-v { color: var(--amber); }
+
 .meter-source {
   text-align: center;
   font-size: 10.5px;
@@ -1176,6 +1225,8 @@ input { font: inherit; }
   .clip-led { height: 20px; }
   .peak-read { padding: 4px 7px; }
   .peak-read .val { font-size: 13px; }
+  .gain-row { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+  .gain-btn { height: 38px; font-size: 20px; }
   .monitor-panel, .meta-panel { gap: 8px; }
   .segmented button { height: 42px; font-size: 14px; }
   .mute-btn { width: 46px; height: 46px; }

@@ -287,6 +287,10 @@ class MonitorVolumeBody(BaseModel):
     volume: int = Field(ge=0, le=100)
 
 
+class InputVolumeBody(BaseModel):
+    volume: int = Field(ge=0, le=150)
+
+
 class MonitorMuteBody(BaseModel):
     muted: bool
 
@@ -337,6 +341,12 @@ async def monitor_mode(body: MonitorModeBody):
 @app.post("/api/monitor/volume")
 async def monitor_volume(body: MonitorVolumeBody):
     volume = await monitor.set_volume(body.volume)
+    return _ok(volume=volume)
+
+
+@app.post("/api/input/volume")
+async def input_volume(body: InputVolumeBody):
+    volume = await monitor.set_input_volume(body.volume)
     return _ok(volume=volume)
 
 
