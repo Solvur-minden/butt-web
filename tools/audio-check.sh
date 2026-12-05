@@ -62,6 +62,11 @@ main() {
 
   # ------------------------------------------------------------------
   echo
+  echo "## Systemlast"
+  system_load
+
+  # ------------------------------------------------------------------
+  echo
   echo "## Eingang ($IN_SECONDS s über PipeWire, so wie BUTT ihn bekommt)"
   local in_file="${AUDIO_CHECK_IN_FILE:-}"
   if [ -z "$in_file" ]; then
@@ -136,6 +141,34 @@ PY
 
   echo
   echo "===== Ende – bitte alles ab der ersten =====-Zeile an Claude schicken ====="
+}
+
+# --------------------------------------------------------------------- #
+# Prozessor, Spannung, Echtzeit-Priorität – typische Ursachen kurzer Aussetzer
+system_load() {
+  local thr bits
+  if command -v vcgencmd >/dev/null; then
+    thr="$(vcgencmd get_throttled 2>/dev/null | cut -d= -f2)"
+    echo "Spannung/Takt:  ${thr:-?}"
+    if [ -n "$thr" ]; then
+      bits=$((thr))
+      [ $((bits & 0x1)) -ne 0 ] && echo "  ⚠ JETZT Unterspannung – Netzteil zu schwach (offizielles 5,1-V/3-A-Netzteil nutzen)"
+      [ $((bits & 0x4)) -ne 0 ] && echo "  ⚠ JETZT gedrosselt – Pi wird langsamer"
+      [ $((bits & 0x10000)) -ne 0 ] && echo "  ⚠ Seit dem Start gab es Unterspannung"
+      [ $((bits & 0x40000)) -ne 0 ] && echo "  ⚠ Seit dem Start wurde gedrosselt"
+      [ $((bits & 0x50005)) -eq 0 ] && echo "  ✓ keine Unterspannung, keine Drosselung"
+    fi
+    echo "Temperatur:     $(vcgencmd measure_temp 2>/dev/null | cut -d= -f2)"
+  fi
+  echo "Auslastung:     $(cut -d' ' -f1-3 /proc/loadavg) (1/5/15 min, 4 Kerne)"
+  echo "Top-Prozesse (CPU %):"
+  top -b -n 2 -d 1 -w 200 2>/dev/null | awk '/^top -/{n++} n==2' \
+    | awk 'f && $9+0 > 0.5 {printf "  %5s%%  %s\n", $9, $12} /PID/{f=1}' | head -8
+  echo "Echtzeit-Priorität (RTPRIO):"
+  ps -eo rtprio=,cls=,comm= 2>/dev/null | awk '$3 ~ /^(pipewire|wireplumber|butt|data-loop)/ {printf "  %-16s %s %s\n", $3, $2, $1}' | sort -u | head -8
+  if ! ps -eLo rtprio=,comm= 2>/dev/null | awk '$2 ~ /data-loop|pipewire/ && $1 ~ /^[0-9]+$/ && $1 > 0 {f=1} END{exit !f}'; then
+    echo "  ⚠ PipeWire läuft OHNE Echtzeit-Priorität – andere Programme können den Ton unterbrechen"
+  fi
 }
 
 # --------------------------------------------------------------------- #
