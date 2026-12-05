@@ -29,6 +29,10 @@ restore() {
   say "BUTT geschlossen – Hintergrunddienst übernimmt wieder"
   "$BACKUP" backup >/dev/null 2>&1 || true
   sudo -n systemctl start butt-engine.service 2>/dev/null || sudo systemctl start butt-engine.service
+  # Server 2 übernimmt die geänderten Profile beim Neustart
+  if systemctl is-enabled -q butt-engine2.service 2>/dev/null; then
+    sudo -n systemctl restart butt-engine2.service 2>/dev/null || sudo systemctl restart butt-engine2.service
+  fi
   if [ -x "$APP_DIR/deploy/kiosk.sh" ] && [ -f "$HOME/.config/autostart/butt-web-kiosk.desktop" ]; then
     nohup "$APP_DIR/deploy/kiosk.sh" >/dev/null 2>&1 &
     disown || true

@@ -133,14 +133,15 @@ def parse_status(text: str) -> ButtStatus:
 # CLI
 # --------------------------------------------------------------------------- #
 class ButtCli:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, port: int | None = None) -> None:
         self.s = settings
+        self.port = port or settings.butt_port
         self.binary = settings.butt_bin
         self._lock = asyncio.Lock()  # Command-Server nimmt Verbindungen seriell an
         self._env = {**os.environ, "LC_ALL": "C", "LANG": "C", "LANGUAGE": "C"}
 
     async def run(self, *args: str, timeout: float | None = None) -> str:
-        cmd = [self.binary, "-a", self.s.butt_host, "-p", str(self.s.butt_port), *args]
+        cmd = [self.binary, "-a", self.s.butt_host, "-p", str(self.port), *args]
         timeout = timeout or self.s.cmd_timeout
         async with self._lock:
             try:
@@ -168,7 +169,7 @@ class ButtCli:
         out = out_b.decode("utf-8", errors="replace")
         if "No butt instance running" in out:
             raise EngineUnreachable(
-                f"Keine BUTT-Instanz auf {self.s.butt_host}:{self.s.butt_port} erreichbar"
+                f"Keine BUTT-Instanz auf {self.s.butt_host}:{self.port} erreichbar"
             )
         if "one status packet per second" in out:
             raise StatusRateLimited("Status-Rate-Limit")
@@ -199,9 +200,9 @@ class ButtCli:
 # systemd
 # --------------------------------------------------------------------------- #
 class ServiceManager:
-    def __init__(self, settings: Settings) -> None:
-        self.service = settings.butt_service
-        self.restart_cmd = settings.restart_cmd
+    def __init__(self, settings: Settings, service: str | None = None, restart_cmd: str | None = None) -> None:
+        self.service = settings.butt_service if service is None else service
+        self.restart_cmd = settings.restart_cmd if restart_cmd is None else restart_cmd
 
     async def query(self) -> dict:
         if not self.service:
@@ -273,20 +274,36 @@ class _Pending:
 
 
 class ButtController:
-    def __init__(self, settings: Settings, on_change: ChangeCallback, on_toast: ToastCallback) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        on_change: ChangeCallback,
+        on_toast: ToastCallback,
+        *,
+        slot: int = 1,
+        port: int | None = None,
+        service: str | None = None,
+        restart_cmd: str | None = None,
+        selected: str | None = None,
+    ) -> None:
+        """slot 1 = Hauptinstanz, slot 2 = zweiter Server (darf „kein Server“ wählen)."""
         self.s = settings
-        self.cli = ButtCli(settings)
-        self.service = ServiceManager(settings)
+        self.slot = slot
+        self.label = "" if slot == 1 else "Server 2: "
+        self.port = port or settings.butt_port
+        self.cli = ButtCli(settings, self.port)
+        self.service = ServiceManager(settings, service, restart_cmd)
+        # Profil-Liste kommt immer aus der Haupt-Konfiguration (Instanz 2 nutzt eine Kopie)
         self.config = ButtConfigWatcher(settings.butt_config)
         self._on_change = on_change
-        self._toast = on_toast
+        self._toast = lambda level, message: on_toast(level, f"{self.label}{message}")
 
         # Engine
         self.reachable: bool | None = None  # None = noch unbekannt
         self.error: str | None = None
         self._failures = 0
         self._seen_ok = False
-        self.service_info: dict = {"name": settings.butt_service or None, "active": "unknown", "sub": None}
+        self.service_info: dict = {"name": self.service.service or None, "active": "unknown", "sub": None}
         self.restarting = False
         self._restart_deadline = 0.0
 
@@ -294,7 +311,11 @@ class ButtController:
         self.status: ButtStatus | None = None
         self.stream_state: str | None = None  # live | connecting | disconnected
         self.active_server: str | None = None
-        self.selected_server: str | None = self.config.config.selected
+        cfg = self.config.config
+        if selected and cfg.has_server(selected):
+            self.selected_server: str | None = selected
+        else:
+            self.selected_server = cfg.selected if slot == 1 else None
         self._pending_stream: _Pending | None = None
         self._connecting_since: float | None = None
         self._connect_warned = False
@@ -353,8 +374,7 @@ class ButtController:
     async def _poll_once(self) -> None:
         if self.config.refresh():
             cfg = self.config.config
-            if self.selected_server is None or not cfg.has_server(self.selected_server):
-                self.selected_server = cfg.selected
+            self._fix_selection()
             log.info("BUTT-Konfiguration neu geladen (%d Server)", len(cfg.servers))
 
         self._last_status_at = time.monotonic()
@@ -481,6 +501,13 @@ class ButtController:
         if not self.reachable:
             raise ButtError("BUTT ist nicht erreichbar", 503)
 
+    @property
+    def is_active(self) -> bool:
+        """Sendet, verbindet oder hat gerade einen Verbindungsbefehl bekommen."""
+        return self.stream_state in ("live", "connecting") or bool(
+            self._pending_stream and self._pending_stream.action == "connect"
+        )
+
     async def connect(self, server: str | None = None) -> None:
         self._require_engine()
         if self.stream_state in ("live", "connecting") or (
@@ -489,6 +516,8 @@ class ButtController:
             raise ButtError("Stream ist bereits aktiv", 409)
         cfg = self.config.config
         name = server or self.selected_server
+        if self.slot != 1 and not name:
+            raise ButtError("Kein zweiter Server gewählt", 409)
         if name and cfg.servers and not cfg.has_server(name):
             raise ButtError(f"Unbekanntes Server-Profil „{name}“", 404)
         await self.cli.connect(name)
@@ -520,9 +549,17 @@ class ButtController:
         self.poke()
         return clean
 
-    def select_server(self, name: str) -> None:
+    def _fix_selection(self) -> None:
         cfg = self.config.config
-        if not cfg.has_server(name):
+        if self.selected_server is not None and cfg.has_server(self.selected_server):
+            return
+        self.selected_server = cfg.selected if self.slot == 1 else None
+
+    def select_server(self, name: str | None) -> None:
+        cfg = self.config.config
+        if name is None and self.slot == 1:
+            raise ButtError("Für Server 1 muss ein Profil gewählt sein", 422)
+        if name is not None and not cfg.has_server(name):
             raise ButtError(f"Unbekanntes Server-Profil „{name}“", 404)
         if self.stream_state in ("live", "connecting"):
             raise ButtError("Server kann nur im getrennten Zustand gewechselt werden", 409)
@@ -532,9 +569,7 @@ class ButtController:
     def reload_config(self) -> None:
         self.config.config.mtime = None  # Neuladen erzwingen
         self.config.refresh()
-        cfg = self.config.config
-        if self.selected_server is None or not cfg.has_server(self.selected_server):
-            self.selected_server = cfg.selected
+        self._fix_selection()
         self._changed()
 
     async def restart_engine(self) -> None:
@@ -596,9 +631,9 @@ class ButtController:
                 "restarting": self.restarting,
                 "binary": self.cli.binary,
                 "host": self.s.butt_host,
-                "port": self.s.butt_port,
+                "port": self.port,
                 "service": self.service_info,
-                "restart_available": bool(self.s.restart_cmd),
+                "restart_available": bool(self.service.restart_cmd),
             },
             "stream": {
                 "state": stream_state,

@@ -85,23 +85,28 @@
               <span class="badge badge-warn" id="silenceBadge" hidden>Stille</span>
             </div>
             <div class="timer" id="streamTimer" aria-live="off">00:00:00</div>
-            <dl class="facts">
-              <div class="fact-target">
-                <dt>Server-Profil</dt>
-                <dd>
-                  <button class="target-btn" id="serverPicker" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
-                    <span class="target-text">
-                      <span class="target-name" id="serverName">—</span>
-                      <span class="target-detail" id="serverDetail"></span>
-                    </span>
-                    <svg class="ico chevron"><use href="#i-chevron"/></svg>
-                    <svg class="ico lock"><use href="#i-lock"/></svg>
-                  </button>
-                </dd>
-              </div>
-              <div><dt>Gesendet</dt><dd id="streamData">—</dd></div>
-              <div><dt>Hörer</dt><dd id="streamListeners">—</dd></div>
-            </dl>
+            <div class="targets" id="targets">
+              <button class="target-btn" id="serverPicker" data-slot="1" data-state="idle" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
+                <span class="target-dot" aria-hidden="true"></span>
+                <span class="target-text">
+                  <span class="target-k">Server 1</span>
+                  <span class="target-name" id="serverName">—</span>
+                  <span class="target-detail" id="serverDetail"></span>
+                </span>
+                <svg class="ico chevron"><use href="#i-chevron"/></svg>
+                <svg class="ico lock"><use href="#i-lock"/></svg>
+              </button>
+              <button class="target-btn" id="serverPicker2" data-slot="2" data-state="none" type="button" aria-haspopup="dialog" aria-controls="serverSheet" hidden>
+                <span class="target-dot" aria-hidden="true"></span>
+                <span class="target-text">
+                  <span class="target-k">Server 2</span>
+                  <span class="target-name" id="serverName2">—</span>
+                  <span class="target-detail" id="serverDetail2"></span>
+                </span>
+                <svg class="ico chevron"><use href="#i-chevron"/></svg>
+                <svg class="ico lock"><use href="#i-lock"/></svg>
+              </button>
+            </div>
           </div>
 
           <div class="stream-actions">

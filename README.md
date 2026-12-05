@@ -34,6 +34,7 @@ butt-web/
 ├── install.sh              Installer & Updater (curl … | bash)
 ├── deploy/
 │   ├── butt-engine.service BUTT headless als Dienst
+│   ├── butt-engine2.service zweite BUTT-Instanz für Server 2 (Port 1257)
 │   ├── butt-web.service    Web-Interface als Dienst
 │   ├── butt-web.env        → /etc/default/butt-web
 │   ├── kiosk.sh            Vollbild-Oberfläche auf dem Pi-Display (Autostart)
@@ -164,6 +165,8 @@ Mauszeiger ausgeblendet). Voraussetzung: automatische Desktop-Anmeldung
 | `BUTT_CONNECT_TIMEOUT` | `20` | Warnung, wenn „Verbinde …“ länger dauert |
 | `BUTT_SERVICE` | `butt-engine.service` | leer = kein systemd-Dienst |
 | `BUTT_RESTART_CMD` | `sudo -n … restart …` | leer = Neustart-Button deaktiviert |
+| `BUTT2_ENABLED` | `1` | zweiter Server (zweite BUTT-Instanz); `0` = abschalten |
+| `BUTT2_PORT` / `BUTT2_SERVICE` | `1257` / `butt-engine2.service` | Command-Port und Dienst der zweiten Instanz |
 | `AUDIO_DEVICE` | `pipewire` | Eingang fürs VU-Meter, `demo` = Testsignal |
 | `METER_HZ` | `40` | WebSocket-Rate der Pegel (10–60) |
 | `METER_CLIP_DBFS` | `-0.3` | Schwelle der Clip-LED |
@@ -181,7 +184,10 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 
 - **Stream starten** – Tippen. Verbindet mit dem gewählten Server-Profil (`butt -s "<Name>"`).
 - **Stream beenden / Engine-Neustart** – *gedrückt halten*, bis der Balken voll ist. Der Neustart sitzt im Server-Fenster (und erscheint automatisch, wenn BUTT nicht antwortet).
-- **Server-Profil** – im Stream-Feld antippen; nur im getrennten Zustand wechselbar.
+- **Server 1 / Server 2** – im Stream-Feld antippen und Profil wählen. Ist ein zweiter Server gewählt,
+  startet und stoppt **ein** Knopf beide gleichzeitig (BUTT selbst kann nur einen Server; dafür läuft
+  eine zweite BUTT-Instanz `butt-engine2.service` auf Port 1257 mit einer Kopie der Profile).
+  *Kein zweiter Server* = nur Server 1. Die Auswahl bleibt über Neustarts erhalten.
 - **Abhören** – Kopfhörer an der 3,5-mm-Buchse des Pi:
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.

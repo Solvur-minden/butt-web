@@ -126,10 +126,45 @@ def on_controller_change() -> None:
     monitor.notify_stream_state(controller._effective_stream_state())  # noqa: SLF001
 
 
+# --- gemerkte Server-Auswahl (überlebt Neustarts) -----------------------------
+def load_ui_state() -> dict:
+    try:
+        return json.loads(settings.state_file.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_ui_state() -> None:
+    data = {"slot1": controller.selected_server, "slot2": controller2.selected_server if controller2 else None}
+    try:
+        settings.state_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp = settings.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data))
+        tmp.replace(settings.state_file)
+    except OSError as exc:
+        log.warning("Auswahl konnte nicht gespeichert werden: %s", exc)
+
+
+_ui_state = load_ui_state()
 hub = Hub()
 meter = AudioMeter(settings)
-controller = ButtController(settings, on_change=on_controller_change, on_toast=hub.toast)
+controller = ButtController(
+    settings, on_change=on_controller_change, on_toast=hub.toast, selected=_ui_state.get("slot1"),
+)
+controller2: ButtController | None = (
+    ButtController(
+        settings, on_change=hub.mark_dirty, on_toast=hub.toast,
+        slot=2, port=settings.butt2_port, service=settings.butt2_service,
+        restart_cmd=settings.butt2_restart_cmd, selected=_ui_state.get("slot2"),
+    )
+    if settings.butt2_enabled
+    else None
+)
 monitor = Monitor(settings, get_stream_url=monitor_url, on_change=hub.mark_dirty)
+
+
+def slots() -> list[ButtController]:
+    return [c for c in (controller, controller2) if c is not None]
 
 
 def _ui_build() -> str:
@@ -152,6 +187,16 @@ UI_BUILD = _ui_build()
 def build_state() -> dict:
     snap = controller.snapshot()
     snap["monitor"] = monitor.snapshot()
+    if controller2 is not None:
+        s2 = controller2.snapshot()
+        snap["second"] = {
+            "enabled": True,
+            "selected": controller2.selected_server,
+            "engine": s2["engine"],
+            "stream": s2["stream"],
+        }
+    else:
+        snap["second"] = {"enabled": False}
     m = meter.status
     if not meter.running and settings.meter_butt_fallback and controller.butt_levels is not None:
         m["fallback"] = "butt"
@@ -221,6 +266,8 @@ async def lifespan(_: FastAPI):
     )
     meter.start()
     await controller.start()
+    if controller2 is not None:
+        await controller2.start()
     await monitor.start()
     task = asyncio.create_task(broadcast_loop(), name="broadcast")
     try:
@@ -230,6 +277,8 @@ async def lifespan(_: FastAPI):
         await asyncio.gather(task, return_exceptions=True)
         await monitor.stop()
         await controller.stop()
+        if controller2 is not None:
+            await controller2.stop()
         await asyncio.to_thread(meter.stop)
 
 
@@ -276,7 +325,8 @@ class MetadataBody(BaseModel):
 
 
 class SelectServerBody(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
+    name: str | None = Field(default=None, max_length=200)  # Server 2: None = kein zweiter Server
+    slot: int = Field(default=1, ge=1, le=2)
 
 
 class MonitorModeBody(BaseModel):
@@ -314,6 +364,7 @@ async def health():
         "engine_reachable": snap["engine"]["reachable"],
         "engine_service": snap["engine"]["service"],
         "stream": snap["stream"]["state"],
+        "stream2": controller2.snapshot()["stream"]["state"] if controller2 else None,
         "monitor": monitor.snapshot(),
         "meter": meter.status,
         "clients": len(hub.clients),
@@ -322,12 +373,36 @@ async def health():
 
 @app.post("/api/stream/start")
 async def stream_start(body: StreamStartBody | None = None):
-    await controller.connect(body.server if body else None)
-    return _ok()
+    """Startet Server 1 und – falls gewählt – Server 2 gleichzeitig."""
+    started: list[int] = []
+    errors: list[tuple[ButtController, ButtError]] = []
+    for ctrl in slots():
+        if ctrl.slot == 2 and not ctrl.selected_server:
+            continue
+        if ctrl.is_active:
+            continue
+        try:
+            await ctrl.connect(body.server if (body and ctrl.slot == 1) else None)
+            started.append(ctrl.slot)
+        except ButtError as exc:
+            errors.append((ctrl, exc))
+    if not started and errors:
+        raise errors[0][1]
+    for ctrl, exc in errors:
+        hub.toast("warning", f"{ctrl.label or 'Server 1: '}{exc.message}")
+    return _ok(started=started)
 
 
 @app.post("/api/stream/stop")
 async def stream_stop():
+    """Trennt alle laufenden Streams (Server 1 und 2)."""
+    if controller2 is not None and controller2.is_active:
+        try:
+            await controller2.disconnect()
+        except ButtError as exc:
+            hub.toast("warning", f"Server 2: {exc.message}")
+        if not controller.is_active:
+            return _ok()
     await controller.disconnect()
     return _ok()
 
@@ -364,19 +439,40 @@ async def metadata(body: MetadataBody):
 
 @app.post("/api/servers/select")
 async def select_server(body: SelectServerBody):
-    controller.select_server(body.name)
-    return _ok(selected=body.name)
+    if body.slot == 2:
+        if controller2 is None:
+            raise ButtError("Zweiter Server ist nicht aktiviert (BUTT2_ENABLED)", 404)
+        if body.name and body.name == controller.selected_server:
+            raise ButtError("Server 2 muss ein anderes Profil sein als Server 1", 409)
+        controller2.select_server(body.name)
+    else:
+        if not body.name:
+            raise ButtError("Bitte ein Server-Profil wählen", 422)
+        controller.select_server(body.name)
+        if controller2 is not None and controller2.selected_server == body.name:
+            controller2.select_server(None)  # nie zweimal auf denselben Mount senden
+    save_ui_state()
+    return _ok(selected=body.name, slot=body.slot)
 
 
 @app.post("/api/servers/reload")
 async def reload_servers():
-    controller.reload_config()
+    for ctrl in slots():
+        ctrl.reload_config()
     return _ok(servers=controller.snapshot()["servers"])
 
 
 @app.post("/api/engine/restart")
 async def engine_restart():
+    for ctrl in slots():
+        if ctrl.reachable and ctrl.is_active:
+            raise ButtError("Stream läuft – bitte zuerst beenden", 409)
     await controller.restart_engine()
+    if controller2 is not None:
+        try:
+            await controller2.restart_engine()
+        except ButtError as exc:
+            hub.toast("warning", f"Server 2: {exc.message}")
     hub.toast("info", "BUTT-Engine wird neu gestartet …")
     return _ok()
 

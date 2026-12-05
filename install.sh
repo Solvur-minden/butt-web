@@ -186,9 +186,11 @@ buttrc_has_servers() {
 # BUTT schreibt beim Beenden seine Einstellungen in die Datei zurück.
 # Darum: erst sichern, dann ALLE BUTT-Instanzen beenden, erst danach ändern.
 "$BACKUP_TOOL" backup >/dev/null
-if systemctl is-active -q butt-engine.service; then
-  sudo systemctl stop butt-engine.service
-fi
+for unit in butt-engine.service butt-engine2.service; do
+  if systemctl is-active -q "$unit"; then
+    sudo systemctl stop "$unit"
+  fi
+done
 if pgrep -x butt >/dev/null; then
   if ! has_tty || yes_no "BUTT läuft noch (z. B. am Desktop). Beenden, damit der Dienst übernimmt?"; then
     butt -a 127.0.0.1 -p 1256 -q >/dev/null 2>&1 || true
@@ -261,7 +263,7 @@ fi
 
 # --------------------------------------------------------------------- #
 step "5/6  Dienste einrichten und starten"
-for f in butt-engine.service butt-web.service; do
+for f in butt-engine.service butt-engine2.service butt-web.service; do
   sed "s/__USER__/$RUN_USER/g; s/__UID__/$RUN_UID/g" "$APP_DIR/deploy/$f" | sudo tee "/etc/systemd/system/$f" >/dev/null
 done
 if [ ! -f /etc/default/butt-web ]; then
@@ -299,8 +301,17 @@ if [ -n "$PORT_PID" ]; then
   fi
 fi
 
-sudo systemctl enable -q butt-engine.service butt-web.service
-sudo systemctl restart butt-engine.service butt-web.service
+ENGINES="butt-engine.service"
+if ! grep -qE '^BUTT2_ENABLED=0' /etc/default/butt-web; then
+  ENGINES="$ENGINES butt-engine2.service"
+else
+  sudo systemctl disable --now -q butt-engine2.service 2>/dev/null || true
+fi
+# shellcheck disable=SC2086
+sudo systemctl enable -q $ENGINES butt-web.service
+# shellcheck disable=SC2086
+sudo systemctl restart $ENGINES butt-web.service
+case "$ENGINES" in *engine2*) ok "Zweite BUTT-Instanz für Server 2 aktiv (Port 1257)" ;; esac
 printf '    %swarte auf den Start …%s' "$D" "$N"
 WEB_UP=0
 ENGINE_UP=0

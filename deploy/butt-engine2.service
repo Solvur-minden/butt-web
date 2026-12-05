@@ -1,0 +1,35 @@
+# Zweite BUTT-Instanz für einen zweiten Server (gleichzeitig senden)
+# Ziel: /etc/systemd/system/butt-engine2.service
+# __USER__ und __UID__ werden bei der Installation ersetzt (siehe README).
+#
+# BUTT kann selbst nur an einen Server senden. Die zweite Instanz läuft mit
+# eigenem Command-Port (1257) und einer eigenen Konfigurationsdatei. Diese
+# wird bei jedem Start aus ~/.buttrc kopiert – Profile, Audio und Codec sind
+# also immer identisch mit Server 1, gepflegt wird nur ~/.buttrc.
+
+[Unit]
+Description=BUTT Streaming-Engine 2 (zweiter Server, headless via Xvfb)
+After=network-online.target sound.target user@__UID__.service butt-engine.service
+Wants=network-online.target user@__UID__.service
+
+[Service]
+Type=simple
+User=__USER__
+SupplementaryGroups=audio
+WorkingDirectory=/home/__USER__
+Environment=HOME=/home/__USER__
+Environment=XDG_RUNTIME_DIR=/run/user/__UID__
+Environment=PIPEWIRE_LATENCY=1024/48000
+
+# Profile aus der Haupt-Konfiguration übernehmen (nur wenn dort Server stehen)
+ExecStartPre=/bin/sh -c 'grep -qE "^[[:space:]]*srv_ent[[:space:]]*=[[:space:]]*[^[:space:];]" /home/__USER__/.buttrc && cp -f /home/__USER__/.buttrc /home/__USER__/.buttrc-2 || true'
+ExecStart=/usr/bin/xvfb-run --auto-servernum "--server-args=-screen 0 1024x768x24 -nolisten tcp" /usr/bin/butt -c /home/__USER__/.buttrc-2 -p 1257
+ExecStop=-/bin/sh -c '/usr/bin/butt -a 127.0.0.1 -p 1257 -q >/dev/null 2>&1; sleep 2'
+
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

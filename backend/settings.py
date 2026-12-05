@@ -95,6 +95,20 @@ class Settings:
         )
     )
 
+    # --- Zweiter Server (zweite BUTT-Instanz, eigener Port) ----------------
+    butt2_enabled: bool = field(default_factory=lambda: _env_bool("BUTT2_ENABLED", True))
+    butt2_port: int = field(default_factory=lambda: _env_int("BUTT2_PORT", 1257))
+    butt2_service: str = field(default_factory=lambda: _env_optional("BUTT2_SERVICE", "butt-engine2.service"))
+    butt2_restart_cmd: str = field(
+        default_factory=lambda: _env_optional(
+            "BUTT2_RESTART_CMD", "sudo -n /usr/bin/systemctl restart butt-engine2.service"
+        )
+    )
+    # Gewählte Server-Profile über Neustarts merken
+    state_file: Path = field(
+        default_factory=lambda: Path(_env("STATE_FILE", "~/.config/butt-web/state.json")).expanduser()  # type: ignore[arg-type]
+    )
+
     # --- Audio-Meter ---------------------------------------------------------
     # Gerätename (Teilstring reicht, z. B. "studio_capture") oder Index; leer = Standardeingang.
     # "demo" erzeugt ein synthetisches Signal (Entwicklung ohne Hardware).

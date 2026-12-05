@@ -9,7 +9,8 @@ speichert den Zustand in /tmp/fake-butt.json. Nutzung:
     BUTT_BIN=$PWD/dev/fake_butt.py BUTT_CONFIG=$PWD/dev/buttrc.example \
     BUTT_SERVICE= AUDIO_DEVICE=demo python backend/main.py
 
-`touch /tmp/fake-butt.down` simuliert eine nicht erreichbare Engine.
+`touch /tmp/fake-butt.down` simuliert eine nicht erreichbare Engine
+(`/tmp/fake-butt-1257.down` nur die zweite Instanz).
 """
 
 import json
@@ -18,7 +19,7 @@ import random
 import sys
 import time
 
-STATE = "/tmp/fake-butt.json"
+STATE = "/tmp/fake-butt.json"  # pro Port: /tmp/fake-butt-<port>.json
 DOWN = "/tmp/fake-butt.down"
 
 
@@ -59,7 +60,10 @@ def main(argv):
             cmd = a
         i += 1
 
-    if os.path.exists(DOWN):
+    global STATE
+    if port != "1256":
+        STATE = f"/tmp/fake-butt-{port}.json"
+    if os.path.exists(DOWN) or os.path.exists(f"/tmp/fake-butt-{port}.down"):
         print(f"No butt instance running on {host} at port {port}")
         return 1
 

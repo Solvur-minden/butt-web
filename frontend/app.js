@@ -588,9 +588,9 @@
   const el = {
     enginePill: $('enginePill'), enginePillText: $('enginePillText'),
     serverPicker: $('serverPicker'), serverName: $('serverName'), serverDetail: $('serverDetail'),
+    serverPicker2: $('serverPicker2'), serverName2: $('serverName2'), serverDetail2: $('serverDetail2'),
     streamPanel: $('streamPanel'), streamStateText: $('streamStateText'), silenceBadge: $('silenceBadge'),
-    streamTimer: $('streamTimer'), streamData: $('streamData'),
-    streamListeners: $('streamListeners'), streamBtn: $('streamBtn'), streamBtnLabel: $('streamBtnLabel'),
+    streamTimer: $('streamTimer'), streamBtn: $('streamBtn'), streamBtnLabel: $('streamBtnLabel'),
     streamBtnHint: $('streamBtnHint'), offlineCover: $('offlineCover'), offlineTitle: $('offlineTitle'),
     offlineDetail: $('offlineDetail'), restartInline: $('restartInline'),
     monitorPanel: $('monitorPanel'), monitorOut: $('monitorOut'), monitorModes: $('monitorModes'),
@@ -633,6 +633,43 @@
   }
 
 
+  // Gesamtzustand: live, sobald einer der beiden Server sendet
+  function secondSlot() {
+    return S && S.second && S.second.enabled ? S.second : null;
+  }
+  function combinedState() {
+    const sec = secondSlot();
+    const states = [S.stream.state];
+    if (sec && sec.selected) states.push(sec.stream.state);
+    for (const s of ['live', 'connecting', 'disconnecting']) if (states.includes(s)) return s;
+    return S.stream.state;
+  }
+
+  function renderTarget(slot, btn, nameEl, detailEl, name, stream, engine) {
+    const servers = S.servers || { items: [] };
+    const state = !name && slot === 2 ? 'none' : stream.state;
+    const srv = servers.items.find((x) => x.name === name);
+    let detail = srv ? serverDetail(srv) : '';
+    let dot = 'idle';
+    if (state === 'none') { detail = 'Tippen, um einen zweiten Server zu wählen'; dot = 'none'; }
+    else if (state === 'live') {
+      dot = 'live';
+      detail = ['Live', stream.kbytes != null ? fmtBytes(stream.kbytes) : null,
+        stream.listeners != null ? `${nf0.format(stream.listeners)} Hörer` : null].filter(Boolean).join(' · ');
+    } else if (state === 'connecting') { dot = 'connecting'; detail = 'Verbinde …'; }
+    else if (state === 'disconnecting') { dot = 'connecting'; detail = 'Trenne …'; }
+    else if (state === 'restarting') { dot = 'connecting'; detail = 'Neustart …'; }
+    else if (state === 'offline' || (engine && engine.known && !engine.reachable)) {
+      dot = 'offline'; detail = slot === 2 ? 'Zweite BUTT-Instanz antwortet nicht' : 'BUTT antwortet nicht';
+    }
+    setText(nameEl, name || (slot === 2 ? 'Kein zweiter Server' : (servers.items.length ? 'Kein Profil gewählt' : 'Keine Profile gefunden')));
+    setText(detailEl, detail || servers.error || '');
+    setData(btn, 'state', dot);
+    const locked = ['live', 'connecting', 'disconnecting'].includes(state);
+    setData(btn, 'locked', locked ? 1 : 0);
+    btn.title = locked ? 'Wechsel nur bei getrenntem Stream' : `Server ${slot} wählen`;
+  }
+
   function render() {
     renderWsStatus();
     if (!S) return;
@@ -641,7 +678,8 @@
     const m = S.meter || {};
     const engineOk = e.reachable && !e.restarting;
     const canAct = wsUp && engineOk;
-    const streamState = st.state;
+    const sec = secondSlot();
+    const streamState = combinedState();
 
     setData(app, 'live', streamState === 'live' ? 1 : 0);
 
@@ -655,23 +693,23 @@
     } else { setData(el.enginePill, 'tone', 'error'); setText(el.enginePillText, 'Engine offline'); }
 
     const servers = S.servers || { items: [] };
-    const locked = ['live', 'connecting', 'disconnecting'].includes(streamState);
-    const shownName = (locked && st.server) || servers.selected;
-    const shownServer = servers.items.find((s) => s.name === shownName);
-    setText(el.serverName, shownName || (servers.items.length ? 'Kein Profil gewählt' : 'Keine Profile gefunden'));
-    setText(el.serverDetail, shownServer ? serverDetail(shownServer) : (servers.error || ''));
-    setData(el.serverPicker, 'locked', locked ? 1 : 0);
-    el.serverPicker.title = locked ? 'Server-Wechsel nur bei getrenntem Stream' : 'Server-Profil wählen';
+    const active1 = ['live', 'connecting', 'disconnecting'].includes(st.state);
+    renderTarget(1, el.serverPicker, el.serverName, el.serverDetail,
+      (active1 && st.server) || servers.selected, st, e);
+    el.serverPicker2.hidden = !sec;
+    if (sec) {
+      const active2 = ['live', 'connecting', 'disconnecting'].includes(sec.stream.state);
+      renderTarget(2, el.serverPicker2, el.serverName2, el.serverDetail2,
+        (active2 && sec.stream.server) || sec.selected, sec.stream, sec.engine);
+    }
 
     // --- Stream ----------------------------------------------------------
     const panelState = ['offline', 'restarting'].includes(streamState) ? 'offline' : streamState;
     setData(el.streamPanel, 'state', panelState);
     setText(el.streamStateText, STREAM_TEXT[streamState] || streamState);
     el.silenceBadge.hidden = !(streamState === 'live' && st.signal_present === false && st.signal_absent);
-    syncTimer(timers.stream, st.seconds, streamState === 'live');
-
-    setText(el.streamData, streamState === 'live' ? fmtBytes(st.kbytes) : '—');
-    setText(el.streamListeners, st.listeners != null ? nf0.format(st.listeners) : '—');
+    const timerSecs = st.state === 'live' || !sec || sec.stream.state !== 'live' ? st.seconds : sec.stream.seconds;
+    syncTimer(timers.stream, timerSecs, streamState === 'live');
 
     const sb = el.streamBtn;
     let variant = 'start'; let mode = 'tap'; let label = 'Stream starten';
@@ -859,9 +897,10 @@
     duration: 900,
     onTap: () => {
       if (!S) return;
-      if (S.stream.state === 'connecting') {
+      const state = combinedState();
+      if (state === 'connecting') {
         run('stream', () => api('/api/stream/stop', {}));
-      } else if (S.stream.state === 'disconnected') {
+      } else if (state === 'disconnected') {
         run('stream', () => api('/api/stream/start', { server: S.servers?.selected || null }));
       }
     },
@@ -960,45 +999,68 @@
   const sheet = $('serverSheet');
   const backdrop = $('sheetBackdrop');
 
+  let sheetSlot = 1;
+
+  function serverItem({ name, meta, selected, tags = [], disabled = false, ico = 'i-server', onPick }) {
+    return h('li', {},
+      h('button', {
+        class: 'server-item', type: 'button', role: 'option', 'aria-selected': String(selected),
+        disabled, onclick: onPick,
+      },
+      h('span', { class: 'srv-ico' }, icon(ico)),
+      h('span', { class: 'srv-main' },
+        h('span', { class: 'srv-name' }, name),
+        meta ? h('span', { class: 'srv-meta' }, meta) : null),
+      h('span', { class: 'srv-tags' }, ...tags, icon('i-check', 'ico check'))));
+  }
+
   function renderServerList() {
     const servers = S?.servers || { items: [] };
-    const list = $('serverList');
-    list.replaceChildren(...servers.items.map((s) => {
-      const selected = s.name === servers.selected;
+    const sec = secondSlot();
+    const selected = sheetSlot === 1 ? servers.selected : (sec ? sec.selected : null);
+    const other = sheetSlot === 1 ? (sec ? sec.selected : null) : servers.selected;
+    const items = [];
+    if (sheetSlot === 2) {
+      items.push(serverItem({
+        name: 'Kein zweiter Server', meta: 'Nur auf Server 1 senden', selected: !selected,
+        ico: 'i-x', onPick: () => selectServer(null),
+      }));
+    }
+    for (const s of servers.items) {
       const meta = [
         s.address ? `${s.address}${s.port ? `:${s.port}` : ''}${s.mount || ''}` : 'Adresse fehlt',
         s.user ? `Benutzer ${s.user}` : null,
       ].filter(Boolean).join(' · ');
-      return h('li', {},
-        h('button', {
-          class: 'server-item', type: 'button', role: 'option', 'aria-selected': String(selected),
-          onclick: () => selectServer(s.name),
-        },
-        h('span', { class: 'srv-ico' }, icon('i-server')),
-        h('span', { class: 'srv-main' },
-          h('span', { class: 'srv-name' }, s.name),
-          h('span', { class: 'srv-meta' }, meta)),
-        h('span', { class: 'srv-tags' },
-          h('span', { class: 'tag' }, s.type),
-          s.tls ? h('span', { class: 'tag tag-tls' }, 'TLS') : null,
-          icon('i-check', 'ico check'))));
-    }));
+      const tags = [h('span', { class: 'tag' }, s.type)];
+      if (s.tls) tags.push(h('span', { class: 'tag tag-tls' }, 'TLS'));
+      if (s.name === other) tags.unshift(h('span', { class: 'tag tag-other' }, sheetSlot === 1 ? 'Server 2' : 'Server 1'));
+      items.push(serverItem({
+        name: s.name, meta, selected: s.name === selected, tags,
+        disabled: sheetSlot === 2 && s.name === other,
+        onPick: () => selectServer(s.name),
+      }));
+    }
+    $('serverList').replaceChildren(...items);
+    setText($('sheetTitle'), sec ? `Server ${sheetSlot} wählen` : 'Server-Profil wählen');
     const note = $('sheetNote');
     note.hidden = !servers.error;
     note.textContent = servers.error || '';
     setText($('sheetFoot'), servers.path ? `Quelle: ${servers.path}` : '');
   }
 
-  function openSheet() {
+  function pickerFor(slot) { return slot === 2 ? el.serverPicker2 : el.serverPicker; }
+
+  function openSheet(slot) {
     if (!S) return;
-    if (el.serverPicker.dataset.locked === '1') {
+    if (pickerFor(slot).dataset.locked === '1') {
       Toasts.show('info', 'Server-Wechsel ist nur bei getrenntem Stream möglich', { duration: 2600 });
       return;
     }
+    sheetSlot = slot;
     renderServerList();
     backdrop.hidden = false;
     sheet.hidden = false;
-    el.serverPicker.setAttribute('aria-expanded', 'true');
+    pickerFor(slot).setAttribute('aria-expanded', 'true');
     const sel = sheet.querySelector('[aria-selected="true"]') || sheet.querySelector('.server-item');
     sel?.focus({ preventScroll: true });
   }
@@ -1006,19 +1068,30 @@
     sheet.hidden = true;
     backdrop.hidden = true;
     el.serverPicker.setAttribute('aria-expanded', 'false');
+    el.serverPicker2.setAttribute('aria-expanded', 'false');
   }
   function selectServer(name) {
-    if (name === S?.servers?.selected) { closeSheet(); return; }
+    const slot = sheetSlot;
+    const sec = secondSlot();
+    const current = slot === 1 ? S?.servers?.selected : (sec ? sec.selected : null);
+    if (name === current) { closeSheet(); return; }
     run('server', async () => {
-      await api('/api/servers/select', { name });
-      if (S) S.servers.selected = name; // sofortiges Feedback, WS bestätigt
+      await api('/api/servers/select', { name, slot });
+      // sofortiges Feedback, WebSocket bestätigt
+      if (slot === 1) {
+        S.servers.selected = name;
+        if (sec && sec.selected === name) sec.selected = null;
+      } else if (sec) {
+        sec.selected = name;
+      }
       render();
       closeSheet();
-      Toasts.show('success', `Server-Profil: ${name}`, { duration: 2400 });
+      Toasts.show('success', sec ? `Server ${slot}: ${name || 'kein zweiter Server'}` : `Server-Profil: ${name}`, { duration: 2400 });
     });
   }
 
-  el.serverPicker.addEventListener('click', openSheet);
+  el.serverPicker.addEventListener('click', () => openSheet(1));
+  el.serverPicker2.addEventListener('click', () => openSheet(2));
   backdrop.addEventListener('click', closeSheet);
   $('sheetClose').addEventListener('click', closeSheet);
   $('reloadServers').addEventListener('click', () => run('reload', async () => {
