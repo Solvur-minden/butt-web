@@ -126,6 +126,56 @@ else
   ok "PipeWire-Puffer bereits eingestellt"
 fi
 
+# Pi-Kopfhörerbuchse (bcm2835 / "mailbox"): Der Treiber braucht große Puffer,
+# sonst gibt es mit PipeWire kurze Aussetzer und Knackser. Außerdem nie in den
+# Ruhezustand schalten (verschluckt sonst den Anfang).
+WP_CHANGED=0
+WP05_DIR="$RUN_HOME/.config/wireplumber/wireplumber.conf.d"
+WP05_FILE="$WP05_DIR/50-butt-web-aux.conf"
+WP05_WANT='# Angelegt von butt-web/install.sh – stabile Kopfhörerbuchse am Pi
+monitor.alsa.rules = [
+  {
+    matches = [
+      { node.name = "~alsa_output.*mailbox.*" }
+      { node.name = "~alsa_output.*bcm2835.*" }
+    ]
+    actions = {
+      update-props = {
+        api.alsa.period-size = 1024
+        api.alsa.headroom = 8192
+        session.suspend-timeout-seconds = 0
+      }
+    }
+  }
+]'
+WP04_DIR="$RUN_HOME/.config/wireplumber/main.lua.d"
+WP04_FILE="$WP04_DIR/51-butt-web-aux.lua"
+WP04_WANT='-- Angelegt von butt-web/install.sh – stabile Kopfhörerbuchse am Pi (WirePlumber 0.4)
+table.insert(alsa_monitor.rules, {
+  matches = {
+    { { "node.name", "matches", "alsa_output.*mailbox*" } },
+    { { "node.name", "matches", "alsa_output.*bcm2835*" } },
+  },
+  apply_properties = {
+    ["api.alsa.period-size"] = 1024,
+    ["api.alsa.headroom"] = 8192,
+    ["session.suspend-timeout-seconds"] = 0,
+  },
+})'
+if [ "$(cat "$WP05_FILE" 2>/dev/null || true)" != "$WP05_WANT" ]; then
+  mkdir -p "$WP05_DIR"; printf '%s\n' "$WP05_WANT" > "$WP05_FILE"; WP_CHANGED=1
+fi
+if [ "$(cat "$WP04_FILE" 2>/dev/null || true)" != "$WP04_WANT" ]; then
+  mkdir -p "$WP04_DIR"; printf '%s\n' "$WP04_WANT" > "$WP04_FILE"; WP_CHANGED=1
+fi
+if [ "$WP_CHANGED" -eq 1 ]; then
+  systemctl --user restart wireplumber.service pipewire.service pipewire-pulse.service 2>/dev/null || true
+  sleep 3
+  ok "Kopfhörerbuchse auf große Puffer eingestellt (gegen Aussetzer)"
+else
+  ok "Kopfhörerbuchse bereits eingestellt"
+fi
+
 # BUTT öffnet sonst alle 64 Kanäle des PipeWire-Geräts → halbe CPU-Zeit pro Takt,
 # Aussetzer im Stream. Regel gilt nur für das Programm "butt".
 PW_CLIENT_RULE='# Angelegt von butt-web/install.sh
