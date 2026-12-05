@@ -1,3 +1,4 @@
-# Erlaubt dem Web-Interface ausschließlich den Neustart der BUTT-Engine.
+# Erlaubt dem Web-Interface und tools/butt-settings.sh ausschließlich, die BUTT-Engine
+# neu zu starten, anzuhalten und zu starten.
 # Ziel: /etc/sudoers.d/butt-web   (Rechte 0440, mit visudo -cf prüfen)
-__USER__ ALL=(root) NOPASSWD: /usr/bin/systemctl restart butt-engine.service
+__USER__ ALL=(root) NOPASSWD: /usr/bin/systemctl restart butt-engine.service, /usr/bin/systemctl stop butt-engine.service, /usr/bin/systemctl start butt-engine.service

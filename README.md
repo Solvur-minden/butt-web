@@ -39,7 +39,8 @@ butt-web/
 │   ├── kiosk.sh            Vollbild-Oberfläche auf dem Pi-Display (Autostart)
 │   └── sudoers-butt-web    → /etc/sudoers.d/butt-web (nur Engine-Neustart)
 ├── tools/
-│   └── audio-check.sh      misst Eingang und Live-Stream, erklärt Probleme
+│   ├── audio-check.sh      misst Eingang und Live-Stream, erklärt Probleme
+│   └── butt-settings.sh    BUTT mit Oberfläche öffnen, danach Dienst wieder starten
 ├── dev/
 │   ├── fake_butt.py        simulierter BUTT für die Entwicklung
 │   └── buttrc.example
@@ -216,7 +217,16 @@ pactl list short sources             # Eingänge (USB = alsa_input.usb-…)
 | Neustart: „Keine Berechtigung“ | sudoers-Datei fehlt oder Benutzername falsch (Schritt 6) |
 | Server-Liste leer | `BUTT_CONFIG` zeigt auf eine andere Datei als `-c` in butt-engine.service |
 
-**BUTT-Oberfläche headless ansehen** (z. B. für Einstellungen):
+**BUTT-Einstellungen ändern** (Server-Profile, Audio-Gerät, Konfiguration importieren):
+
+```bash
+bash /opt/butt-web/tools/butt-settings.sh
+```
+
+Hält den Dienst an, schließt das Vollbild und öffnet BUTT auf dem Pi-Display. Nach „Save“ und
+Schließen von BUTT läuft alles wieder automatisch. Am Pi auch über das Menü: *BUTT-Einstellungen*.
+
+**BUTT-Oberfläche per VNC ansehen** (ohne Pi-Display):
 
 ```bash
 sudo apt install -y x11vnc

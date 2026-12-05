@@ -344,6 +344,20 @@ X-GNOME-Autostart-enabled=true
 DESKTOP
   ok "Oberfläche öffnet sich nach dem Hochfahren automatisch im Vollbild"
 
+  chmod +x "$APP_DIR"/tools/*.sh
+  mkdir -p "$RUN_HOME/.local/share/applications"
+  cat > "$RUN_HOME/.local/share/applications/butt-einstellungen.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=BUTT-Einstellungen
+Comment=BUTT mit Oberfläche öffnen (Server, Audio, Konfiguration)
+Exec=$APP_DIR/tools/butt-settings.sh
+Icon=butt
+Terminal=false
+Categories=AudioVideo;Audio;
+DESKTOP
+  ok "Menüeintrag „BUTT-Einstellungen“ angelegt"
+
   if command -v raspi-config >/dev/null && sudo raspi-config nonint do_blanking 1 >/dev/null 2>&1; then
     ok "Bildschirm schaltet sich nicht mehr ab"
   fi
