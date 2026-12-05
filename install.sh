@@ -59,18 +59,32 @@ sudo -v || die "sudo-Rechte erforderlich"
 
 # --------------------------------------------------------------------- #
 step "1/6  Pakete installieren"
-sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  git curl butt xvfb python3-venv libportaudio2 ffmpeg pulseaudio-utils alsa-utils >/dev/null
-ok "BUTT, Xvfb, ffmpeg, pactl, Python"
+if [ "${BUTT_WEB_REEXEC:-0}" = "1" ]; then
+  ok "Bereits erledigt"
+else
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    git curl butt xvfb python3-venv libportaudio2 ffmpeg pulseaudio-utils alsa-utils >/dev/null
+  ok "BUTT, Xvfb, ffmpeg, pactl, Python"
+fi
 
 # --------------------------------------------------------------------- #
 step "2/6  Programm herunterladen"
-if [ -d "$APP_DIR/.git" ]; then
+if [ "${BUTT_WEB_REEXEC:-0}" = "1" ]; then
+  ok "Aktuelle Version: $(git -C "$APP_DIR" log -1 --format='%h – %s')"
+elif [ -d "$APP_DIR/.git" ]; then
+  OLD_REV="$(git -C "$APP_DIR" rev-parse HEAD 2>/dev/null || true)"
   GIT_TERMINAL_PROMPT=0 git -C "$APP_DIR" fetch -q --depth 1 origin "$BRANCH" \
     || die "Update fehlgeschlagen – ist $REPO_URL erreichbar (öffentlich)?"
   git -C "$APP_DIR" reset -q --hard "origin/$BRANCH"
   ok "Aktualisiert auf $(git -C "$APP_DIR" log -1 --format='%h – %s')"
+  # Hat sich der Installer selbst geändert, sofort mit der neuen Fassung weitermachen –
+  # sonst liefen neue Schritte (z. B. neue Dienste) erst beim nächsten Update.
+  if [ -n "$OLD_REV" ] && ! git -C "$APP_DIR" diff --quiet "$OLD_REV" HEAD -- install.sh 2>/dev/null; then
+    ok "Installer wurde aktualisiert – starte die neue Version"
+    export BUTT_WEB_REEXEC=1
+    exec bash "$APP_DIR/install.sh" "$@"
+  fi
 else
   if [ -e "$APP_DIR" ]; then
     BACKUP="$APP_DIR.alt-$(date +%Y%m%d-%H%M%S)"
