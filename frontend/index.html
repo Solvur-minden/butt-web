@@ -170,7 +170,10 @@
           <div class="monitor-status" id="monitorStatus" data-tone="muted">
             <span class="dot"></span>
             <span class="monitor-status-text" id="monitorStatusText">Abhören aus</span>
-            <span class="monitor-out" id="monitorOut" title="">AUX-Ausgang</span>
+            <button class="link-btn" id="urlBtn" type="button" aria-haspopup="dialog" aria-controls="urlSheet">
+              <svg class="ico"><use href="#i-broadcast"/></svg>
+              <span id="urlBtnText">Live-Adresse</span>
+            </button>
           </div>
         </section>
       </div>
@@ -213,6 +216,24 @@
         <span class="btn-hint">Halten</span>
       </button>
     </div>
+  </div>
+
+  <!-- Live-Stream-Adresse -->
+  <div class="sheet url-sheet" id="urlSheet" role="dialog" aria-modal="true" aria-labelledby="urlTitle" hidden>
+    <div class="sheet-head">
+      <h2 id="urlTitle">Live-Stream-Adresse</h2>
+      <button class="icon-btn" id="urlClose" type="button" aria-label="Schließen"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div>
+    <form class="url-form" id="urlForm" autocomplete="off">
+      <p class="url-hint">Die Adresse, unter der die Hörer den Stream öffnen. Wird für <strong>Abhören → Live-Stream</strong> verwendet.</p>
+      <input class="url-input" id="urlInput" type="text" inputmode="url" enterkeyhint="done"
+             placeholder="http://segenswelle.de:8000/mgm-kutenhausen" spellcheck="false" autocapitalize="off">
+      <div class="url-current" id="urlCurrent"></div>
+      <div class="url-actions">
+        <button class="btn btn-md btn-ghost" id="urlAuto" type="button"><span class="btn-inner">Automatisch</span></button>
+        <button class="btn btn-md btn-primary" id="urlSave" type="submit"><span class="btn-inner">Speichern</span></button>
+      </div>
+    </form>
   </div>
 
   <!-- Toasts -->

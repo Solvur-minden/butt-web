@@ -192,6 +192,7 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
   - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst.
+  - **Live-Adresse** (Knopf unten im Bedienfeld): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
 - **Pegel** – Regler für die Eingangsverstärkung des USB-Sticks (Strich = 100 %). Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
 - **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
 - **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
@@ -265,6 +266,7 @@ Ohne PipeWire zeigt der Abhör-Bereich einen Fehler, der Rest läuft normal.
 | POST | `/api/monitor/mode` | `{"mode": "off" \| "input" \| "live"}` |
 | POST | `/api/monitor/volume` | `{"volume": 0–100}` |
 | POST | `/api/monitor/mute` | `{"muted": true}` |
+| POST | `/api/monitor/url` | `{"url": "http://…"}` (`null` = automatisch) |
 | POST | `/api/input/volume` | `{"volume": 0–150}` (Eingangspegel) |
 | POST | `/api/servers/select` | `{"name": "…"}` |
 | POST | `/api/servers/reload` · `/api/engine/restart` | – |

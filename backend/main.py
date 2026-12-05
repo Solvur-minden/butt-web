@@ -102,8 +102,18 @@ class Hub:
         self.broadcast(_dumps({"type": "toast", "id": next(self._toast_ids), "level": level, "message": message}))
 
 
+def monitor_url_source() -> str:
+    if _ui_state.get("stream_url"):
+        return "manuell"
+    if settings.monitor_stream_url:
+        return "Konfiguration"
+    return "Server-Profil"
+
+
 def monitor_url() -> str | None:
-    """Abhör-Adresse: fest konfiguriert oder aus dem aktiven BUTT-Server-Profil."""
+    """Abhör-Adresse: in der Oberfläche eingetragen > Konfiguration > aus dem Server-Profil."""
+    if _ui_state.get("stream_url"):
+        return _ui_state["stream_url"]
     if settings.monitor_stream_url:
         return settings.monitor_stream_url
     name = controller.active_server or controller.selected_server
@@ -135,11 +145,12 @@ def load_ui_state() -> dict:
 
 
 def save_ui_state() -> None:
-    data = {"slot1": controller.selected_server, "slot2": controller2.selected_server if controller2 else None}
+    _ui_state["slot1"] = controller.selected_server
+    _ui_state["slot2"] = controller2.selected_server if controller2 else None
     try:
         settings.state_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = settings.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data))
+        tmp.write_text(json.dumps(_ui_state))
         tmp.replace(settings.state_file)
     except OSError as exc:
         log.warning("Auswahl konnte nicht gespeichert werden: %s", exc)
@@ -187,6 +198,8 @@ UI_BUILD = _ui_build()
 def build_state() -> dict:
     snap = controller.snapshot()
     snap["monitor"] = monitor.snapshot()
+    snap["monitor"]["stream_url"] = monitor_url()
+    snap["monitor"]["stream_url_source"] = monitor_url_source()
     if controller2 is not None:
         s2 = controller2.snapshot()
         snap["second"] = {
@@ -341,6 +354,10 @@ class InputVolumeBody(BaseModel):
     volume: int = Field(ge=0, le=150)
 
 
+class MonitorUrlBody(BaseModel):
+    url: str | None = Field(default=None, max_length=500)  # leer/None = automatisch
+
+
 class MonitorMuteBody(BaseModel):
     muted: bool
 
@@ -423,6 +440,20 @@ async def monitor_volume(body: MonitorVolumeBody):
 async def input_volume(body: InputVolumeBody):
     volume = await monitor.set_input_volume(body.volume)
     return _ok(volume=volume)
+
+
+@app.post("/api/monitor/url")
+async def monitor_set_url(body: MonitorUrlBody):
+    url = (body.url or "").strip()
+    if url and not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I):
+        url = "http://" + url  # "segenswelle.de:8000/mount" reicht als Eingabe
+    if url and not re.match(r"^https?://[^\s/:]+(:\d+)?(/\S*)?$", url, re.I):
+        raise ButtError("Bitte eine gültige Adresse eingeben, z. B. http://server:8000/mount", 422)
+    _ui_state["stream_url"] = url or None
+    save_ui_state()
+    hub.mark_dirty()
+    monitor.poke()  # läuft „Live-Stream“ gerade, wird sofort neu verbunden
+    return _ok(url=monitor_url(), source=monitor_url_source())
 
 
 @app.post("/api/monitor/mute")

@@ -593,9 +593,10 @@
     streamTimer: $('streamTimer'), streamBtn: $('streamBtn'), streamBtnLabel: $('streamBtnLabel'),
     streamBtnHint: $('streamBtnHint'), offlineCover: $('offlineCover'), offlineTitle: $('offlineTitle'),
     offlineDetail: $('offlineDetail'), restartInline: $('restartInline'),
-    monitorPanel: $('monitorPanel'), monitorOut: $('monitorOut'), monitorModes: $('monitorModes'),
+    monitorPanel: $('monitorPanel'), monitorModes: $('monitorModes'),
     muteBtn: $('muteBtn'), volSlider: $('volSlider'), volVal: $('volVal'),
     monitorStatus: $('monitorStatus'), monitorStatusText: $('monitorStatusText'),
+    urlBtn: $('urlBtn'), urlBtnText: $('urlBtnText'),
     sysEngine: $('sysEngine'), sysEngineText: $('sysEngineText'), sysService: $('sysService'),
     sysServiceText: $('sysServiceText'), sysAudio: $('sysAudio'), sysAudioText: $('sysAudioText'),
     sysWs: $('sysWs'), sysWsText: $('sysWsText'), restartBtn: $('restartBtn'),
@@ -844,8 +845,9 @@
       if (b.disabled !== modeDisabled) b.disabled = modeDisabled;
     }
 
-    setText(el.monitorOut, mon.output ? 'AUX-Ausgang' : 'AUX nicht gefunden');
-    el.monitorOut.title = mon.output || '';
+    const url = mon.stream_url;
+    setText(el.urlBtnText, url ? url.replace(/^https?:\/\//, '') : 'Live-Adresse festlegen');
+    el.urlBtn.title = url ? `Live-Adresse (${mon.stream_url_source}): ${url}` : 'Live-Stream-Adresse festlegen';
 
     const hasSink = mon.volume != null;
     const volDisabled = !wsUp || !hasSink;
@@ -868,7 +870,8 @@
     else if (mon.state === 'running' && muted) { text += ' · stumm'; tone = 'muted'; }
     setText(el.monitorStatusText, text);
     setData(el.monitorStatus, 'tone', tone);
-    el.monitorStatus.title = mode === 'live' && mon.url ? mon.url : (mon.input ? `Eingang: ${mon.input}` : '');
+    el.monitorStatus.title = [mon.input ? `Eingang: ${mon.input}` : null, mon.output ? `Ausgang: ${mon.output}` : 'Kopfhörerbuchse nicht gefunden']
+      .filter(Boolean).join(' · ');
   }
 
   function renderWsStatus() {
@@ -1066,6 +1069,7 @@
   }
   function closeSheet() {
     sheet.hidden = true;
+    urlSheet.hidden = true;
     backdrop.hidden = true;
     el.serverPicker.setAttribute('aria-expanded', 'false');
     el.serverPicker2.setAttribute('aria-expanded', 'false');
@@ -1090,6 +1094,45 @@
     });
   }
 
+  // --- Live-Stream-Adresse ----------------------------------------------
+  const urlSheet = $('urlSheet');
+  const urlInput = $('urlInput');
+  function openUrlSheet() {
+    if (!S) return;
+    const mon = S.monitor || {};
+    urlInput.value = mon.stream_url_source === 'manuell' ? (mon.stream_url || '') : '';
+    setText($('urlCurrent'), mon.stream_url
+      ? `Aktuell (${mon.stream_url_source}): ${mon.stream_url}`
+      : 'Noch keine Adresse – bitte eintragen');
+    backdrop.hidden = false;
+    urlSheet.hidden = false;
+    urlInput.focus({ preventScroll: true });
+  }
+  function saveUrl(url) {
+    run('url', async () => {
+      const res = await api('/api/monitor/url', { url });
+      if (S?.monitor) { S.monitor.stream_url = res.url; S.monitor.stream_url_source = res.source; }
+      urlInput.blur();
+      closeSheet();
+      render();
+      Toasts.show('success', url ? `Live-Adresse gespeichert: ${res.url}` : 'Live-Adresse: automatisch aus dem Server-Profil', { duration: 3200 });
+    });
+  }
+  el.urlBtn.addEventListener('click', openUrlSheet);
+  $('urlClose').addEventListener('click', closeSheet);
+  $('urlAuto').addEventListener('click', () => saveUrl(null));
+  $('urlForm').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const value = urlInput.value.trim();
+    if (!value) {
+      urlInput.classList.remove('shake');
+      void urlInput.offsetWidth;
+      urlInput.classList.add('shake');
+      return;
+    }
+    saveUrl(value);
+  });
+
   el.serverPicker.addEventListener('click', () => openSheet(1));
   el.serverPicker2.addEventListener('click', () => openSheet(2));
   backdrop.addEventListener('click', closeSheet);
@@ -1102,7 +1145,7 @@
     Toasts.show('info', `${res?.servers?.items?.length ?? 0} Server-Profile geladen`, { duration: 2400 });
   }));
   document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !sheet.hidden) closeSheet();
+    if (ev.key === 'Escape' && (!sheet.hidden || !urlSheet.hidden)) closeSheet();
   });
 
   // --- Uhr, Timer, Watchdog -------------------------------------------
