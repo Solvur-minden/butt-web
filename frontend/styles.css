@@ -560,21 +560,36 @@ input { font: inherit; }
 /* Abhören & Metadaten                                                   */
 /* ===================================================================== */
 .controls-panel {
+  --row-gap: 10px;
+  --tile: 48px;
   display: grid;
-  gap: 10px;
+  gap: var(--row-gap);
   padding: var(--pad) calc(var(--pad) * 1.2);
 }
 .ctrl-row {
+  position: relative;
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr) 76px;
+  grid-template-columns: 156px minmax(0, 1fr) 84px;
   align-items: center;
   gap: 16px;
   min-height: 52px;
 }
+/* feine Trennlinien zwischen den Zeilen, wie Kanalzüge am Pult */
+.ctrl-row + .ctrl-row::before,
+.controls-panel > .monitor-status::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--tile) + 12px);
+  right: 0;
+  top: calc(var(--row-gap) / -2 - 0.5px);
+  height: 1px;
+  background: linear-gradient(90deg, var(--line), rgba(255, 255, 255, 0.07) 30%, var(--line));
+  pointer-events: none;
+}
 .ctrl-label {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.12em;
@@ -582,7 +597,27 @@ input { font: inherit; }
   color: var(--text-dim);
   white-space: nowrap;
 }
-.ctrl-label > .ico { width: 20px; height: 20px; color: var(--text-faint); }
+/* Symbol-Kacheln: eingelassen (Anzeige) – der Stumm-Knopf darunter ist erhaben (Taste) */
+.ctrl-ico {
+  width: var(--tile);
+  height: var(--tile);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #0d0f12, #0a0b0d);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.035);
+  color: var(--text-faint);
+  transition: color 200ms, box-shadow 200ms;
+}
+.ctrl-ico .ico { width: 21px; height: 21px; }
+.controls-panel[data-state="running"] .head-tile {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(54, 201, 126, 0.3), 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+.controls-panel[data-state="running"][data-mode="live"] .head-tile {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 106, 95, 0.32), 0 1px 0 rgba(255, 255, 255, 0.035);
+}
 .ctrl-label-text { min-width: 0; }
 .ctrl-label-stack { display: grid; gap: 3px; min-width: 0; line-height: 1.1; }
 /* zweite Zeile unter "Pegel": BUTTs eigene Verstärkung, live aus der Konfiguration */
@@ -607,16 +642,17 @@ input { font: inherit; }
 .gain-wrap::after {
   content: "";
   position: absolute;
-  left: calc(15px + (100% - 30px) * 0.6667);
+  z-index: 0;
+  left: calc(12px + (100% - 24px) * 0.6667 - 1px);
   top: 50%;
   width: 2px;
-  height: 18px;
-  margin-top: -9px;
+  height: 24px;
+  margin-top: -12px;
   border-radius: 1px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.26);
   pointer-events: none;
 }
-#gainRow[data-boost="1"] .slider { --vol: var(--amber); }
+.gain-wrap .slider { position: relative; z-index: 1; }
 #gainRow[data-boost="1"] .vol-val { color: var(--amber); }
 .monitor-out {
   margin-left: auto;
@@ -667,9 +703,15 @@ input { font: inherit; }
 .segmented button:disabled { opacity: 0.4; cursor: not-allowed; }
 .segmented button[aria-checked="true"] {
   color: var(--text);
-  background: linear-gradient(180deg, #2a2e35, #20232a);
+  background: linear-gradient(180deg, #2b2f37, #1f2228);
   border-color: var(--line-strong);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 3px 10px -4px rgba(0, 0, 0, 0.8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -2px 0 color-mix(in srgb, var(--c) 75%, transparent),
+    0 3px 10px -4px rgba(0, 0, 0, 0.8);
+}
+.segmented button[data-mode="off"][aria-checked="true"] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 3px 10px -4px rgba(0, 0, 0, 0.8);
 }
 .seg-dot {
   width: 7px;
@@ -686,7 +728,7 @@ input { font: inherit; }
 
 /* Lautstärke */
 .volume-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.mute-btn { width: 52px; height: 52px; }
+.ctrl-label .mute-btn { width: var(--tile); height: var(--tile); min-width: 0; padding: 0; border-radius: 12px; }
 .mute-btn .ico { width: 22px; height: 22px; }
 .mute-btn[aria-pressed="true"] {
   --btn-fg: var(--amber);
@@ -694,7 +736,9 @@ input { font: inherit; }
 }
 .slider {
   --pct: 0%;
-  --vol: var(--blue);
+  --slot: #050607;
+  --fill-a: #2f7cf0;
+  --fill-b: #8ec8ff;
   flex: 1;
   min-width: 0;
   height: 44px;
@@ -704,36 +748,53 @@ input { font: inherit; }
   appearance: none;
   cursor: pointer;
 }
-.controls-panel[data-muted="1"] #volSlider { --vol: var(--text-faint); }
-.slider:focus-visible { outline: none; }
-.slider::-webkit-slider-runnable-track {
-  height: 10px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--vol) 0 var(--pct), rgba(255, 255, 255, 0.08) var(--pct) 100%);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+.controls-panel[data-muted="1"] #volSlider { --fill-a: #3a3f47; --fill-b: #5d636c; }
+/* Pegel: bis zur 100-%-Marke blau, darüber (digital verstärkt) gelb – feste Position */
+#gainSlider::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(90deg, transparent 0 var(--pct), var(--slot) var(--pct)),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 70%),
+    linear-gradient(90deg, var(--fill-a) 0, var(--fill-b) 66.67%, #e8951c 66.67%, #ffc860 100%);
 }
+#gainSlider::-moz-range-progress { background: linear-gradient(90deg, var(--fill-a), var(--fill-b)); }
+.slider:focus-visible { outline: none; }
+/* eingelassene Schiene; die Füllung läuft von dunkel zum hellen Ende am Fader */
+.slider::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0) 70%) 0 0 / var(--pct) 100% no-repeat,
+    linear-gradient(90deg, var(--fill-a), var(--fill-b)) 0 0 / var(--pct) 100% no-repeat,
+    var(--slot);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+/* Fader-Kappe wie am Mischpult: Metall mit Griffrille */
 .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 30px;
-  height: 30px;
-  margin-top: -10px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #f1f3f6, #c6cbd3);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  width: 24px;
+  height: 38px;
+  margin-top: -15px;
+  border-radius: 7px;
+  background:
+    linear-gradient(#2f343c, #2f343c) center / 2px 20px no-repeat,
+    linear-gradient(180deg, #fbfcfd 0%, #e3e6ea 46%, #c4c9d0 54%, #e9ecef 100%);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(0, 0, 0, 0.18), 0 4px 10px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.6);
   transition: transform 90ms var(--ease);
 }
-.slider:active::-webkit-slider-thumb { transform: scale(1.08); }
-.slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(127, 180, 255, 0.5), 0 2px 10px rgba(0, 0, 0, 0.65); }
-.slider::-moz-range-track { height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
-.slider::-moz-range-progress { height: 10px; border-radius: 999px; background: var(--vol); }
+.slider:active::-webkit-slider-thumb { transform: scale(1.07); }
+.slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(127, 180, 255, 0.5), 0 4px 10px rgba(0, 0, 0, 0.6); }
+.slider::-moz-range-track { height: 8px; border-radius: 999px; background: var(--slot); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9); }
+.slider::-moz-range-progress { height: 8px; border-radius: 999px; background: linear-gradient(90deg, var(--fill-a), var(--fill-b)); }
 .slider::-moz-range-thumb {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #f1f3f6, #c6cbd3);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  width: 24px;
+  height: 38px;
+  border-radius: 7px;
+  background:
+    linear-gradient(#2f343c, #2f343c) center / 2px 20px no-repeat,
+    linear-gradient(180deg, #fbfcfd 0%, #e3e6ea 46%, #c4c9d0 54%, #e9ecef 100%);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.6);
 }
 .slider:disabled { opacity: 0.4; cursor: not-allowed; }
 .vol-val {
@@ -744,11 +805,27 @@ input { font: inherit; }
   font-weight: 650;
   color: var(--text);
 }
+/* Anzeige-Feld wie die Peak-Werte am Meter */
+.lcd {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  height: 38px;
+  padding: 0 9px;
+  line-height: 38px;
+  border-radius: 9px;
+  background: var(--well);
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.035);
+  font-size: 15.5px;
+  overflow: hidden;
+}
 .controls-panel[data-muted="1"] #volVal { color: var(--text-faint); }
 .db-val { white-space: nowrap; }
 .db-val .unit { margin-left: 3px; font-size: 11px; font-weight: 600; color: var(--text-faint); }
 
 .monitor-status {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1207,12 +1284,12 @@ input { font: inherit; }
   .clip-led { height: 20px; }
   .peak-read { padding: 4px 7px; }
   .peak-read .val { font-size: 13px; }
-  .controls-panel { gap: 6px; }
-  .ctrl-row { grid-template-columns: 136px minmax(0, 1fr) 70px; min-height: 46px; gap: 12px; }
+  .controls-panel { --row-gap: 7px; --tile: 42px; }
+  .ctrl-row { grid-template-columns: 140px minmax(0, 1fr) 78px; min-height: 46px; gap: 12px; }
+  .lcd { height: 34px; line-height: 34px; font-size: 15px; }
   .ctrl-sub { font-size: 11px; }
   .target-btn { min-height: 56px; }
   .segmented button { height: 42px; font-size: 14px; }
-  .mute-btn { width: 46px; height: 46px; }
   .btn-lg { height: 48px; }
   .btn-icon { width: 48px; }
   .facts dd { font-size: 13px; }
