@@ -199,6 +199,7 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
   BUTTs Gain lässt sich nicht fernsteuern – ändern über das Menü **„BUTT-Einstellungen“**; die Anzeige übernimmt den neuen Wert sofort.
   Änderungen am Eingang von außen (alsamixer, wpctl, …) erscheinen ebenfalls sofort.
 - **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt; die Clip-LED leuchtet auch, wenn erst BUTTs Verstärkung übersteuert. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
+- **Design** – Varianten zum Ausprobieren: `?theme=analog` (warmes Vintage-Studio), `?theme=nacht` (modern, Nachtblau), `?theme=pro` (schwarz, technisch); `?theme=standard` = zurück. Das Gerät merkt sich die Wahl. Schriften sind eingebettet (`frontend/fonts/`, OFL).
 - **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
 - **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
 - Der Engine-Neustart ist gesperrt, solange gesendet wird.

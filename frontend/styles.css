@@ -4,6 +4,16 @@
    transform/opacity, Schatten statisch.
    ===================================================================== */
 
+/* Eingebettete Schriften (OFL, siehe fonts/LICENSE.md) – damit der Pi genauso aussieht */
+@font-face { font-family: "Inter"; src: url("fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("fonts/manrope.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+@font-face { font-family: "Archivo"; src: url("fonts/archivo.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-500.woff2") format("woff2"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow SC"; src: url("fonts/barlow-sc-700.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "DSEG7"; src: url("fonts/dseg7.woff2") format("woff2"); font-display: swap; }
+
 :root {
   --bg: #0a0b0d;
   --panel: #111316;

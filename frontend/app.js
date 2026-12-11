@@ -33,6 +33,12 @@
   }
   if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 
+  // Design: ?theme=analog | nacht | pro (merkt sich das Gerät), ?theme=standard = zurück
+  const THEMES = ['standard', 'analog', 'nacht', 'pro'];
+  if (params.has('theme')) storage.set('buttWebTheme', params.get('theme'));
+  const theme = params.get('theme') || storage.get('buttWebTheme') || 'standard';
+  if (THEMES.includes(theme) && theme !== 'standard') document.body.dataset.theme = theme;
+
   const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const nf2 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -357,10 +363,21 @@
       this.geo = { dpr, W, H, barW, pitch, segH, nSeg, usedH, top, xL, xR, scaleW };
 
       // --- Hintergrund (unbeleuchtete LEDs + Skala) --------------------
+      // Farben kommen aus dem Design (CSS-Variablen), mit den bisherigen Werten als Vorgabe
+      const cs = getComputedStyle(document.body);
+      const cssv = (name, fb) => cs.getPropertyValue(name).trim() || fb;
+      const offA = parseFloat(cssv('--vu-off', '0.085')) || 0.085;
+      const rgba = (hex, a) => {
+        const m = /^#([0-9a-f]{6})$/i.exec(hex);
+        if (!m) return hex;
+        const n = parseInt(m[1], 16);
+        return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+      };
+
       const bg = document.createElement('canvas');
       bg.width = W; bg.height = H;
       const b = bg.getContext('2d');
-      b.fillStyle = '#0b0c0e';
+      b.fillStyle = cssv('--vu-bg', '#0b0c0e');
       b.fillRect(0, 0, W, H);
 
       // --- Beleuchtete LEDs (eine Spalte, wird pro Kanal ausgeschnitten)
@@ -368,10 +385,13 @@
       lit.width = barW; lit.height = usedH;
       const l = lit.getContext('2d');
 
+      const vuG = cssv('--vu-green', '#3bd383');
+      const vuA = cssv('--vu-amber', '#f6b23c');
+      const vuR = cssv('--vu-red', '#ff4b40');
       const COLORS = {
-        green: { on: '#3bd383', off: 'rgba(59,211,131,0.085)' },
-        amber: { on: '#f6b23c', off: 'rgba(246,178,60,0.085)' },
-        red: { on: '#ff4b40', off: 'rgba(255,75,64,0.10)' },
+        green: { on: vuG, off: rgba(vuG, offA) },
+        amber: { on: vuA, off: rgba(vuA, offA) },
+        red: { on: vuR, off: rgba(vuR, offA * 1.2) },
       };
       for (let i = 0; i < nSeg; i++) {
         const db = posToDb((i + 0.5) / nSeg);
@@ -391,7 +411,7 @@
       // Skala
       const marks = usedH / dpr < 230 ? [0, -6, -12, -18, -30, -60] : [0, -3, -6, -9, -12, -18, -24, -30, -40, -50, -60];
       const cx = W / 2;
-      b.font = `600 ${Math.round(10 * dpr)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+      b.font = `600 ${Math.round(10 * dpr)}px ${cssv('--font-num', 'system-ui, sans-serif')}`;
       b.textAlign = 'center';
       b.textBaseline = 'middle';
       for (const m of marks) {
@@ -487,6 +507,8 @@
   }
 
   const meter = new VUMeter($('meter'), $('meterWrap'), [$('peakL'), $('peakR')], [$('clipL'), $('clipR')]);
+  // Skala neu zeichnen, sobald die eingebettete Schrift geladen ist
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => meter.layout()).catch(() => {});
 
   // ===================================================================
   // 5. Live-Verbindung
