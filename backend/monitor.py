@@ -33,6 +33,9 @@ MODES = ("off", "input", "live")
 MARKER = "butt_web_direct"  # kennzeichnet unsere Loopback-Module (Aufräumen nach Absturz)
 LIVE_STABLE_AFTER = 2.5  # s ohne Abbruch → "läuft"
 LIVE_RETRY = 3.0  # s bis zum nächsten Versuch
+DISCOVERY_POLL = 4.0  # s – volle Geräteabfrage, wenn keine Live-Meldungen kommen
+DISCOVERY_IDLE = 20.0  # s – volle Geräteabfrage, solange `pactl subscribe` läuft
+SUBSCRIBE_RE = re.compile(r"Event '(\w+)' on (sink|source|server|card) #?(\d*)")
 
 
 class MonitorError(Exception):
@@ -80,6 +83,12 @@ class Monitor:
         self._wake = asyncio.Event()
         self._lock = asyncio.Lock()
         self._task: asyncio.Task | None = None
+        # Live-Meldungen von PipeWire (pactl subscribe): Pegel/Lautstärke sofort nachlesen
+        self._sub_task: asyncio.Task | None = None
+        self._sub_proc: asyncio.subprocess.Process | None = None
+        self._sub_alive = False
+        self._need_levels = False
+        self._need_discovery = False
 
     # ------------------------------------------------------------------ #
     # Lebenszyklus
@@ -90,11 +99,13 @@ class Monitor:
         except MonitorError as exc:
             log.info("Abhören: Aufräumen übersprungen (%s)", exc.message)
         self._task = asyncio.create_task(self._loop(), name="monitor")
+        self._sub_task = asyncio.create_task(self._subscribe_loop(), name="monitor-subscribe")
 
     async def stop(self) -> None:
-        if self._task:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+        tasks = [t for t in (self._task, self._sub_task) if t]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await self._stop_ffmpeg()
         try:
             await self._stop_loopback()
@@ -301,6 +312,75 @@ class Monitor:
             db = -120.0 if "inf" in d.group(1) else round(float(d.group(1)), 1)
         return (int(m.group(1)) if m else None), db
 
+    async def _refresh_levels(self) -> None:
+        """Nur Pegel/Lautstärke/Stumm der bekannten Geräte neu lesen (nach Live-Meldung)."""
+        try:
+            in_volume, in_db = await self._read_source_volume(self.source)
+            changes: dict = {"input_volume": in_volume, "input_db": in_db}
+            if self.sink:
+                vol_out = await self._pactl("get-sink-volume", self.sink["name"])
+                m = re.search(r"(\d+)%", vol_out)
+                changes["volume"] = int(m.group(1)) if m else None
+                mute_out = await self._pactl("get-sink-mute", self.sink["name"])
+                changes["muted"] = "yes" in mute_out.lower()
+            self._set(**changes)
+        except MonitorError:
+            self._need_discovery = True  # Gerät weg? → beim nächsten Durchlauf alles neu
+
+    async def _subscribe_loop(self) -> None:
+        """`pactl subscribe` mitlesen: Änderungen am Eingangspegel (auch per alsamixer,
+        wpctl oder BUTT-Einstellungen) und am Kopfhörer kommen sofort in der Oberfläche an."""
+        while True:
+            try:
+                self._sub_proc = await asyncio.create_subprocess_exec(
+                    self.s.pactl_bin, "subscribe",
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                    env=self._env,
+                )
+            except FileNotFoundError:
+                return  # pactl fehlt – das meldet bereits die normale Abfrage
+            except OSError as exc:
+                log.info("pactl subscribe nicht startbar: %s", exc)
+                await asyncio.sleep(10)
+                continue
+            proc = self._sub_proc
+            assert proc.stdout is not None
+            started = time.monotonic()
+            self._sub_alive = True
+            try:
+                while True:
+                    line = await proc.stdout.readline()
+                    if not line:
+                        break
+                    m = SUBSCRIBE_RE.search(line.decode("utf-8", errors="replace"))
+                    if not m:
+                        continue
+                    event, facility = m.group(1), m.group(2)
+                    if facility in ("sink", "source") and event == "change":
+                        self._need_levels = True
+                    else:  # Gerät neu/entfernt, Standardgerät gewechselt, Karte/Profil
+                        self._need_discovery = True
+                    self._wake.set()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("Fehler beim Mitlesen von pactl subscribe")
+            finally:
+                self._sub_alive = False
+                self._need_discovery = True  # ohne Live-Meldungen wieder regelmäßig abfragen
+                self._wake.set()
+                if proc.returncode is None:
+                    proc.kill()
+                    try:
+                        await asyncio.wait_for(proc.wait(), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        pass
+                self._sub_proc = None
+            # sofort gestorben (z. B. PipeWire noch nicht da) → länger warten
+            await asyncio.sleep(3 if time.monotonic() - started > 30 else 10)
+
     # --- Eingang direkt (Loopback) -----------------------------------------
     async def _cleanup_loopbacks(self) -> None:
         out = await self._pactl("list", "short", "modules")
@@ -414,9 +494,13 @@ class Monitor:
             try:
                 async with self._lock:
                     now = time.monotonic()
-                    if now >= next_discovery:
+                    if now >= next_discovery or self._need_discovery:
+                        self._need_discovery = self._need_levels = False
                         await self._discover()
-                        next_discovery = now + 4.0
+                        next_discovery = now + (DISCOVERY_IDLE if self._sub_alive else DISCOVERY_POLL)
+                    elif self._need_levels:
+                        self._need_levels = False
+                        await self._refresh_levels()
                     await self._reconcile()
             except asyncio.CancelledError:
                 raise
@@ -429,6 +513,9 @@ class Monitor:
             except asyncio.TimeoutError:
                 pass
             self._wake.clear()
+            if self._need_levels or self._need_discovery:
+                await asyncio.sleep(0.1)  # mehrere Live-Meldungen bündeln
+                self._wake.clear()
 
     async def _reconcile(self) -> None:
         mode = self.mode

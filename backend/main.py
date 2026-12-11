@@ -195,6 +195,14 @@ def _ui_build() -> str:
 UI_BUILD = _ui_build()
 
 
+def meter_gain_db() -> float:
+    """Verstärkung, die BUTT nach dem Eingang noch draufgibt (fürs Sendepegel-Meter)."""
+    g = controller.config.config.gain
+    if not settings.meter_include_butt_gain or g is None or g.muted:
+        return 0.0
+    return g.total_db
+
+
 def build_state() -> dict:
     snap = controller.snapshot()
     snap["monitor"] = monitor.snapshot()
@@ -216,6 +224,13 @@ def build_state() -> dict:
     else:
         m["fallback"] = None
     snap["meter"] = m
+    g = controller.config.config.gain
+    snap["level"] = {
+        "butt": g.to_dict() if g else None,
+        "meter_gain_db": meter_gain_db(),
+        # Meter zeigt den Sendepegel (Eingang + BUTT-Gain) statt nur den Eingang
+        "meter_is_stream": bool(settings.meter_include_butt_gain and g is not None and not g.muted),
+    }
     snap["server_time"] = time.time()
     snap["version"] = APP_VERSION
     return snap
@@ -243,7 +258,7 @@ async def broadcast_loop() -> None:
                 if hub.clients:
                     hub.broadcast(state_message())
 
-            frame = meter.read() if meter.running else None
+            frame = meter.read(meter_gain_db()) if meter.running else None
             if frame is not None:
                 frame["s"] = "dev"
             elif not meter.running and settings.meter_butt_fallback:

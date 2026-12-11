@@ -48,7 +48,12 @@
     if (kb < 1024 * 1024) return `${nf1.format(kb / 1024)} MB`;
     return `${nf2.format(kb / 1048576)} GB`;
   };
-  const fmtDb = (db) => (db <= -89.5 ? '−∞' : `${db < -0.05 ? '−' : ''}${nf1.format(Math.abs(db))}`);
+  const fmtDb = (db) => (db <= -89.5 ? '−∞' : `${db < -0.05 ? '−' : db > 0.05 ? '+' : ''}${nf1.format(Math.abs(db))}`);
+  // Verstärkung mit Vorzeichen wie in BUTT ("+6,0"), 0 ohne Vorzeichen
+  const fmtGain = (db) => (db == null ? '—' : db <= -99 ? '−∞'
+    : `${db < -0.05 ? '−' : db > 0.05 ? '+' : ''}${nf1.format(Math.abs(Math.round(db * 10) / 10))}`);
+  // PipeWire-Lautstärke ist kubisch: dB = 60 · log10(Prozent / 100)
+  const pctToDb = (v) => (v <= 0 ? -120 : 60 * Math.log10(v / 100));
 
   function setText(el, text) {
     const t = text == null ? '' : String(text);
@@ -601,7 +606,7 @@
     sysServiceText: $('sysServiceText'), sysAudio: $('sysAudio'), sysAudioText: $('sysAudioText'),
     sysWs: $('sysWs'), sysWsText: $('sysWsText'), restartBtn: $('restartBtn'),
     meterOverlay: $('meterOverlay'), meterOverlayText: $('meterOverlayText'), meterSource: $('meterSource'),
-    gainRow: $('gainRow'), gainVal: $('gainVal'), gainSlider: $('gainSlider'),
+    gainRow: $('gainRow'), gainVal: $('gainVal'), gainSlider: $('gainSlider'), gainSub: $('gainSub'),
   };
 
   // Timer laufen lokal weiter und werden mit jedem Zustand resynchronisiert
@@ -785,9 +790,15 @@
     const meterLive = m.state === 'running' || m.source === 'demo';
     el.meterOverlay.hidden = meterLive || m.fallback === 'butt';
     if (!el.meterOverlay.hidden) setText(el.meterOverlayText, m.error ? `Kein Audio-Eingang\n${m.error}` : 'Kein Audio-Eingang');
+    const lv = S.level || {};
+    const streamLevel = meterLive && m.source !== 'demo' && lv.meter_is_stream;
     setText(el.meterSource, m.source === 'demo' ? 'dBFS · Demo'
-      : meterLive ? 'dBFS · Peak / RMS'
-        : m.fallback === 'butt' ? 'BUTT-Pegel · 1 Hz' : 'dBFS · kein Signal');
+      : streamLevel ? 'Sendepegel · dBFS'
+        : meterLive ? 'Eingang · dBFS'
+          : m.fallback === 'butt' ? 'BUTT-Pegel · 1 Hz' : 'dBFS · kein Signal');
+    el.meterSource.title = streamLevel
+      ? `Zeigt, was gesendet wird: Eingang plus BUTT-Gain (${fmtGain(lv.meter_gain_db)} dB)`
+      : meterLive ? 'Zeigt den Eingang (ohne BUTTs eigene Verstärkung)' : '';
 
     tickTimers();
   }
@@ -806,21 +817,57 @@
   // --- Eingangspegel ----------------------------------------------------
   let gainHoldUntil = 0; // während des Ziehens eingehende Werte ignorieren
 
+  // Anzeige: Gesamtverstärkung in dB = Eingang (PipeWire, 100 % = 0 dB) + BUTTs eigener Gain.
+  // Steht der Regler auf der 100-%-Marke, zeigt sie also genau den Wert aus BUTT.
+  function buttGain() {
+    const b = S?.level?.butt;
+    return b && typeof b.total_db === 'number' ? b : null;
+  }
+
   function showGain(v, db) {
+    const b = buttGain();
     if (v == null) {
       setText(el.gainVal, '—');
       setData(el.gainRow, 'boost', 0);
+      el.gainVal._key = null;
       return;
     }
+    const inDb = db != null ? db : pctToDb(v);
+    const total = inDb <= -99 ? -120 : inDb + (b ? b.total_db : 0);
+    const key = fmtGain(total);
+    if (el.gainVal._key !== key) {
+      el.gainVal._key = key;
+      el.gainVal.innerHTML = `${key}<span class="unit">dB</span>`;
+    }
     el.gainSlider.style.setProperty('--pct', `${(Math.min(150, v) / 150) * 100}%`);
-    setText(el.gainVal, `${v} %`);
     setData(el.gainRow, 'boost', v > 100 ? 1 : 0);
-    el.gainRow.title = db != null && db > -100
-      ? `Eingangspegel ${v} % (${db > 0 ? '+' : ''}${nf1.format(db)} dB)${v > 100 ? ' – digital verstärkt' : ''}`
-      : 'Eingangspegel (USB-Stick)';
+    const parts = [`Eingang ${v} % (${fmtGain(inDb)} dB)`];
+    if (b) parts.push(`BUTT ${fmtGain(b.total_db)} dB`);
+    if (v > 100) parts.push('Eingang digital verstärkt');
+    el.gainRow.title = parts.join(' · ');
+    el.gainSlider.setAttribute('aria-valuetext', `${v} Prozent, gesamt ${key} dB`);
+  }
+
+  function renderButtGain() {
+    const b = buttGain();
+    let text = ''; let tone = 'muted'; let title = '';
+    if (b) {
+      if (b.muted) { text = 'BUTT: Eingang stumm'; tone = 'error'; }
+      else { text = `BUTT ${fmtGain(b.total_db)} dB`; tone = b.total_db > 12 ? 'warn' : 'muted'; }
+      const det = [`Gain-Regler ${fmtGain(b.master_db)} dB`];
+      if (Math.abs(b.mixer_db) >= 0.05) det.push(`Mixer ${fmtGain(b.mixer_db)} dB`);
+      if (b.compressor) det.push('Kompressor an');
+      if (b.equalizer) det.push('Equalizer an');
+      title = `Davon in BUTT: ${det.join(' · ')} – ändern unter „BUTT-Einstellungen“`;
+    }
+    el.gainSub.hidden = !b;
+    setText(el.gainSub, text);
+    setData(el.gainSub, 'tone', tone);
+    el.gainSub.title = title;
   }
 
   function renderGain(mon) {
+    renderButtGain();
     const v = mon ? mon.input_volume : null;
     const disabled = !wsUp || v == null;
     if (el.gainSlider.disabled !== disabled) el.gainSlider.disabled = disabled;

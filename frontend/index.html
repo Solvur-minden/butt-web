@@ -137,11 +137,17 @@
         <!-- Bedienfeld: Pegel, Abhören, Kopfhörer -->
         <section class="panel controls-panel" id="monitorPanel" data-mode="off" data-state="off" aria-label="Pegel und Abhören">
           <div class="ctrl-row" id="gainRow">
-            <span class="ctrl-label"><svg class="ico"><use href="#i-mic"/></svg>Pegel</span>
+            <span class="ctrl-label">
+              <svg class="ico"><use href="#i-mic"/></svg>
+              <span class="ctrl-label-stack">
+                <span>Pegel</span>
+                <span class="ctrl-sub" id="gainSub" data-tone="muted" hidden></span>
+              </span>
+            </span>
             <div class="slider-wrap gain-wrap">
               <input class="slider" id="gainSlider" type="range" min="0" max="150" step="1" value="0" aria-label="Eingangspegel">
             </div>
-            <output class="vol-val" id="gainVal" for="gainSlider">—</output>
+            <output class="vol-val db-val" id="gainVal" for="gainSlider">—</output>
           </div>
 
           <div class="ctrl-row">

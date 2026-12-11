@@ -16,6 +16,15 @@ Format (von BUTT selbst geschrieben, siehe src/cfg.cpp):
     mount = /live
     usr = source
 
+Zusätzlich die Verstärkung, die BUTT selbst auf das Signal gibt (nur lesbar –
+BUTTs Fernsteuerung kennt dafür keinen Befehl):
+
+    [main]   gain = 1.995262             ← Master-Gain als Faktor (±24 dB)
+    [mixer]  primary_device_gain = 1.0   ← ab BUTT 1.40, optional
+             primary_device_muted = 0
+             streaming_gain = 1.0
+    [dsp]    compressor = 0 / equalizer = 0
+
 Passwörter werden bewusst nie nach außen gegeben.
 """
 
@@ -23,6 +32,7 @@ from __future__ import annotations
 
 import configparser
 import logging
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -46,12 +56,33 @@ class ServerProfile:
 
 
 @dataclass
+class ButtGain:
+    """Verstärkung innerhalb von BUTT in dB (wirkt auf den Stream)."""
+
+    master_db: float = 0.0  # Hauptfenster-Regler "Gain"
+    mixer_db: float = 0.0  # Mixer: Primärgerät + Streaming
+    muted: bool = False  # Primärgerät im BUTT-Mixer stumm
+    compressor: bool = False
+    equalizer: bool = False
+
+    @property
+    def total_db(self) -> float:
+        return round(self.master_db + self.mixer_db, 1)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        d["total_db"] = self.total_db
+        return d
+
+
+@dataclass
 class ButtConfig:
     path: str
     servers: list[ServerProfile] = field(default_factory=list)
     selected: str | None = None
     error: str | None = None
     mtime: float | None = None
+    gain: ButtGain | None = None
 
     def has_server(self, name: str) -> bool:
         return any(s.name == name for s in self.servers)
@@ -63,6 +94,31 @@ class ButtConfig:
             "selected": self.selected,
             "error": self.error,
         }
+
+
+def _factor_db(raw: str | None, default: float = 1.0) -> float:
+    """BUTT speichert Faktoren (1.0 = 0 dB); wie BUTT auf ±24 dB begrenzt."""
+    try:
+        f = float((raw or "").strip()) if raw not in (None, "") else default
+    except ValueError:
+        f = default
+    if not math.isfinite(f) or f <= 0:
+        return -24.0
+    return round(max(-24.0, min(24.0, 20 * math.log10(f))), 1)
+
+
+def _parse_gain(parser: configparser.ConfigParser) -> ButtGain:
+    main = parser["main"]
+    g = ButtGain(master_db=_factor_db(main.get("gain")))
+    if parser.has_section("mixer"):
+        mx = parser["mixer"]
+        g.mixer_db = round(_factor_db(mx.get("primary_device_gain")) + _factor_db(mx.get("streaming_gain")), 1)
+        g.muted = (mx.get("primary_device_muted", "0").strip() == "1")
+    if parser.has_section("dsp"):
+        dsp = parser["dsp"]
+        g.compressor = dsp.get("compressor", "0").strip() == "1"
+        g.equalizer = dsp.get("equalizer", "0").strip() == "1"
+    return g
 
 
 def _clean(value: str | None) -> str | None:
@@ -114,6 +170,7 @@ def load_buttrc(path: Path) -> ButtConfig:
         return cfg
 
     main = parser["main"]
+    cfg.gain = _parse_gain(parser)
     names = [n.strip() for n in (main.get("srv_ent") or "").split(";") if n.strip()]
     cfg.selected = _clean(main.get("server"))
 
@@ -168,5 +225,8 @@ class ButtConfigWatcher:
             return False
         new = load_buttrc(self.path)
         changed = new.to_dict() != self.config.to_dict()
+        gain_changed = new.gain != self.config.gain
+        if gain_changed and new.gain is not None:
+            log.info("BUTT-Verstärkung laut Konfiguration: %+.1f dB", new.gain.total_db)
         self.config = new
-        return changed
+        return changed or gain_changed

@@ -170,6 +170,7 @@ Mauszeiger ausgeblendet). Voraussetzung: automatische Desktop-Anmeldung
 | `AUDIO_DEVICE` | `pipewire` | Eingang fürs VU-Meter, `demo` = Testsignal |
 | `METER_HZ` | `40` | WebSocket-Rate der Pegel (10–60) |
 | `METER_CLIP_DBFS` | `-0.3` | Schwelle der Clip-LED |
+| `METER_INCLUDE_BUTT_GAIN` | `1` | Meter zeigt den Sendepegel inkl. BUTTs Gain-Regler; `0` = nur Eingang |
 | `MONITOR_SINK` | auto (bcm2835) | PipeWire-Ausgang fürs Abhören (`pactl list short sinks`) |
 | `MONITOR_SOURCE` | Standardquelle | Eingang fürs direkte Abhören (`pactl list short sources`) |
 | `MONITOR_STREAM_URL` | aus Server-Profil | Adresse für „Live-Stream“, falls abweichend |
@@ -194,6 +195,10 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
   - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst.
   - **Live-Adresse** (Knopf unten im Bedienfeld): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
 - **Pegel** – Regler für die Eingangsverstärkung des USB-Sticks (Strich = 100 %). Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
+  Die Zahl rechts ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Regler auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.
+  BUTTs Gain lässt sich nicht fernsteuern – ändern über das Menü **„BUTT-Einstellungen“**; die Anzeige übernimmt den neuen Wert sofort.
+  Änderungen am Eingang von außen (alsamixer, wpctl, …) erscheinen ebenfalls sofort.
+- **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt; die Clip-LED leuchtet auch, wenn erst BUTTs Verstärkung übersteuert. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
 - **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
 - **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
 - Der Engine-Neustart ist gesperrt, solange gesendet wird.

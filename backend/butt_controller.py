@@ -376,6 +376,7 @@ class ButtController:
             cfg = self.config.config
             self._fix_selection()
             log.info("BUTT-Konfiguration neu geladen (%d Server)", len(cfg.servers))
+            self._changed()
 
         self._last_status_at = time.monotonic()
         try:

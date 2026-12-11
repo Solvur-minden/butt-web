@@ -256,8 +256,13 @@ class AudioMeter:
     # ------------------------------------------------------------------ #
     # Abfrage aus dem Event-Loop
     # ------------------------------------------------------------------ #
-    def read(self) -> dict | None:
-        """Peak/RMS seit dem letzten Aufruf als dBFS; None = keine neuen Daten."""
+    def read(self, gain_db: float = 0.0) -> dict | None:
+        """Peak/RMS seit dem letzten Aufruf als dBFS; None = keine neuen Daten.
+
+        gain_db: Verstärkung, die danach noch auf das Signal kommt (BUTT-Gain).
+        Das Meter zeigt dann den Sendepegel; die Clip-LED leuchtet, wenn der
+        Eingang selbst ODER das verstärkte Signal übersteuert.
+        """
         if self._demo:
             return self._demo_frame()
         with self._lock:
@@ -270,10 +275,17 @@ class AudioMeter:
             self._acc_n = 0
         if len(peak) == 1:
             peak, rms = peak * 2, rms * 2
-        return self.frame(
-            [_to_db(peak[0]), _to_db(peak[1])],
-            [_to_db(rms[0]), _to_db(rms[1])],
-        )
+        peak_db = [_to_db(peak[0]), _to_db(peak[1])]
+        rms_db = [_to_db(rms[0]), _to_db(rms[1])]
+        if not gain_db:
+            return self.frame(peak_db, rms_db)
+        def amp(v: float) -> float:
+            return v if v <= FLOOR_DB else max(FLOOR_DB, v + gain_db)
+
+        frame = self.frame([amp(v) for v in peak_db], [amp(v) for v in rms_db])
+        clip = self.s.clip_dbfs
+        frame["c"] = [int(frame["c"][i] or peak_db[i] >= clip) for i in (0, 1)]
+        return frame
 
     def frame(self, peak_db: list[float], rms_db: list[float]) -> dict:
         clip = self.s.clip_dbfs

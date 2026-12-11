@@ -120,6 +120,8 @@ class Settings:
     clip_dbfs: float = field(default_factory=lambda: _env_float("METER_CLIP_DBFS", -0.3))
     # Fällt das Audio-Interface aus, werden BUTTs eigene Pegel (1 Hz) angezeigt.
     meter_butt_fallback: bool = field(default_factory=lambda: _env_bool("METER_BUTT_FALLBACK", True))
+    # Meter zeigt den Sendepegel: BUTTs eigene Verstärkung (Gain/Mixer) wird eingerechnet.
+    meter_include_butt_gain: bool = field(default_factory=lambda: _env_bool("METER_INCLUDE_BUTT_GAIN", True))
 
     # --- Abhören über den Kopfhörerausgang (AUX) ----------------------------
     # PipeWire/Pulse-Namen; leer = automatisch (AUX = bcm2835, Eingang = Standardquelle)
