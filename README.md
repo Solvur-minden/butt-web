@@ -192,7 +192,7 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 - **Abhören** – Kopfhörer an der 3,5-mm-Buchse des Pi:
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
-  - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst. Die Lautstärke hat wie am Handy **15 Stufen**, jede klingt etwa gleich viel lauter (Kurve wie bei Android, Stufe 1 ≈ −53 dB … Stufe 15 = 0 dB). Lauter stellen hebt die Stummschaltung auf.
+  - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst. Der Regler arbeitet wie am Handy: stufenlos, aber mit Handy-Lautstärkekurve (wie bei Android, ganz links ≈ −58 dB … rechts 0 dB), sodass jeder Regelweg etwa gleich viel lauter klingt. Lauter stellen hebt die Stummschaltung auf.
   - **Live-Adresse** (Knopf unten im Bedienfeld): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
 - **Pegel** – Regler für die Eingangsverstärkung des USB-Sticks (Strich = 100 %). Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
   Die Zahl rechts ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Regler auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.

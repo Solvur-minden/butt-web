@@ -808,14 +808,14 @@
   let volHoldUntil = 0; // während des Ziehens eingehende Werte ignorieren
   let pendingMode = null; // optimistische Auswahl bis zur Bestätigung
 
-  // Kopfhörer wie am Handy: 15 Stufen, jede Stufe klingt etwa gleich viel lauter.
-  // Kurve wie Androids Medien-Lautstärke (Stufe in % → dB), umgerechnet auf
-  // PipeWire-Prozent (kubisch: % = 100 · 10^(dB/60)).
-  const VOL_STEPS = 15;
+  // Kopfhörer wie am Handy: stufenloser Regler 0–100, aber mit der Lautstärkekurve
+  // von Androids Medien-Lautstärke (Reglerstellung → dB). Dadurch klingt jeder
+  // Zentimeter Regelweg etwa gleich viel lauter. PipeWire-Prozent sind kubisch:
+  // % = 100 · 10^(dB/60).
   const VOL_CURVE = [[1, -58], [20, -40], [60, -17], [100, 0]];
-  function stepToDb(i) {
-    if (i <= 0) return -Infinity;
-    const x = Math.max(1, (i / VOL_STEPS) * 100);
+  function volPosToDb(pos) {
+    if (pos <= 0) return -Infinity;
+    const x = Math.max(1, Math.min(100, pos));
     for (let k = 1; k < VOL_CURVE.length; k++) {
       const [x1, d1] = VOL_CURVE[k];
       if (x <= x1) {
@@ -825,33 +825,34 @@
     }
     return 0;
   }
-  const VOL_PCT = Array.from({ length: VOL_STEPS + 1 }, (_, i) => (i ? Math.round(100 * 10 ** (stepToDb(i) / 60)) : 0));
-  function pctToStep(pct) {
+  const posToPct = (pos) => (pos <= 0 ? 0 : Math.round(100 * 10 ** (volPosToDb(pos) / 60)));
+  function pctToPos(pct) {
     if (!(pct > 0)) return 0;
     const db = 60 * Math.log10(Math.min(100, pct) / 100);
-    let best = 1;
-    for (let i = 2; i <= VOL_STEPS; i++) {
-      if (Math.abs(stepToDb(i) - db) < Math.abs(stepToDb(best) - db)) best = i;
+    if (db <= VOL_CURVE[0][1]) return 1;
+    for (let k = 1; k < VOL_CURVE.length; k++) {
+      const [x1, d1] = VOL_CURVE[k];
+      if (db <= d1) {
+        const [x0, d0] = VOL_CURVE[k - 1];
+        return Math.round(x0 + ((db - d0) / (d1 - d0)) * (x1 - x0));
+      }
     }
-    return best;
+    return 100;
+  }
+  let volSent = null; // {pos, pct} – zuletzt gesendet, damit der Regler nicht um 1 springt
+  const volPosFor = (pct) => (volSent && volSent.pct === pct ? volSent.pos : pctToPos(pct));
+
+  function setVolumeUI(pos) {
+    const v = Math.max(0, Math.min(100, Math.round(Number(pos) || 0)));
+    el.volSlider.style.setProperty('--pct', `${v}%`);
+    setText(el.volVal, `${v} %`);
+    el.volVal.title = v ? `${fmtGain(volPosToDb(v))} dB (PipeWire ${posToPct(v)} %)` : 'Aus';
+    return v;
   }
 
-  function setVolumeUI(step) {
-    const i = Math.max(0, Math.min(VOL_STEPS, Math.round(Number(step) || 0)));
-    $('volWrap').style.setProperty('--pct', `${(i / VOL_STEPS) * 100}%`);
-    if (el.volVal._step !== i) {
-      el.volVal._step = i;
-      el.volVal.innerHTML = `${i}<span class="unit">/${VOL_STEPS}</span>`;
-    }
-    const db = stepToDb(i);
-    el.volSlider.setAttribute('aria-valuetext', i ? `Stufe ${i} von ${VOL_STEPS}` : 'Aus');
-    el.volVal.title = i ? `Stufe ${i} von ${VOL_STEPS} · ${fmtGain(db)} dB (${VOL_PCT[i]} %)` : 'Aus';
-    return i;
-  }
-
-  function volumeIcon(muted, step) {
-    if (muted || step === 0) return 'i-mute';
-    return step <= Math.round(VOL_STEPS / 3) ? 'i-volume-low' : 'i-volume';
+  function volumeIcon(muted, pos) {
+    if (muted || pos === 0) return 'i-mute';
+    return pos <= 33 ? 'i-volume-low' : 'i-volume';
   }
 
   // --- Eingangspegel ----------------------------------------------------
@@ -942,11 +943,10 @@
     if (el.muteBtn.disabled !== volDisabled) el.muteBtn.disabled = volDisabled;
     if (!hasSink) {
       setText(el.volVal, '—');
-      el.volVal._step = null;
     } else if (performance.now() > volHoldUntil) {
-      const step = pctToStep(mon.volume);
-      if (el.volSlider.value !== String(step)) el.volSlider.value = String(step);
-      setVolumeUI(step);
+      const pos = volPosFor(mon.volume);
+      if (el.volSlider.value !== String(pos)) el.volSlider.value = String(pos);
+      setVolumeUI(pos);
     }
     const muted = !!mon.muted;
     if (el.muteBtn.getAttribute('aria-pressed') !== String(muted)) el.muteBtn.setAttribute('aria-pressed', String(muted));
@@ -1038,20 +1038,21 @@
   }
   el.volSlider.addEventListener('input', () => {
     volHoldUntil = performance.now() + 1500;
-    const step = setVolumeUI(el.volSlider.value);
+    const pos = setVolumeUI(el.volSlider.value);
     const muted = !!S?.monitor?.muted;
-    setIcon(el.muteBtn, volumeIcon(muted && step === 0, step));
+    setIcon(el.muteBtn, volumeIcon(muted && pos === 0, pos));
     // wie am Handy: lauter stellen hebt die Stummschaltung auf
-    if (muted && step > 0 && !busy.has('mute')) {
+    if (muted && pos > 0 && !busy.has('mute')) {
       run('mute', async () => {
         await api('/api/monitor/mute', { muted: false });
         if (S?.monitor) S.monitor.muted = false;
       });
     }
-    const pct = VOL_PCT[step];
+    const pct = posToPct(pos);
+    volSent = { pos, pct };
     if (pct === volQueued || (volQueued == null && pct === S?.monitor?.volume && !volInflight)) return;
     volQueued = pct;
-    if (!volTimer && !volInflight) volTimer = setTimeout(flushVolume, 60);
+    if (!volTimer && !volInflight) volTimer = setTimeout(flushVolume, 80); // ~12 Updates/s beim Ziehen
   });
   el.volSlider.addEventListener('change', () => { volHoldUntil = performance.now() + 1200; });
 

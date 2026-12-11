@@ -705,36 +705,6 @@ input { font: inherit; }
   cursor: pointer;
 }
 .controls-panel[data-muted="1"] #volSlider { --vol: var(--text-faint); }
-/* Kopfhörer: Stufen wie am Handy – der Balken liegt hinter dem (durchsichtigen) Regler */
-.steps-wrap {
-  --pct: 0%;
-  --vol: var(--blue);
-  --steps: 15;
-  --gap: 3px;
-}
-.steps-wrap::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: calc(100% + var(--gap)); /* letzte Lücke liegt außerhalb */
-  height: 12px;
-  margin-top: -6px;
-  background: linear-gradient(90deg, var(--vol) 0 var(--pct), rgba(255, 255, 255, 0.09) var(--pct) 100%);
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--steps) - var(--gap)), transparent calc(100% / var(--steps) - var(--gap)) calc(100% / var(--steps)));
-  mask: repeating-linear-gradient(90deg, #000 0 calc(100% / var(--steps) - var(--gap)), transparent calc(100% / var(--steps) - var(--gap)) calc(100% / var(--steps)));
-  border-radius: 3px;
-  pointer-events: none;
-  transition: background 60ms linear;
-}
-.controls-panel[data-muted="1"] .steps-wrap { --vol: rgba(255, 255, 255, 0.28); }
-.steps-wrap .slider { position: relative; z-index: 1; }
-.steps-wrap .slider::-webkit-slider-runnable-track { background: transparent; box-shadow: none; }
-.steps-wrap .slider::-moz-range-track,
-.steps-wrap .slider::-moz-range-progress { background: transparent; }
-.steps-wrap:has(.slider:disabled)::before { opacity: 0.4; }
-.step-val { white-space: nowrap; }
-.step-val .unit { margin-left: 1px; font-size: 11px; font-weight: 600; color: var(--text-faint); }
 .slider:focus-visible { outline: none; }
 .slider::-webkit-slider-runnable-track {
   height: 10px;
