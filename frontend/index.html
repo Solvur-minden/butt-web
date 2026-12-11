@@ -26,6 +26,7 @@
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-headphones" viewBox="0 0 24 24"><path d="M4.5 15.5v-3a7.5 7.5 0 0 1 15 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><rect x="3.5" y="13.5" width="4.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="16" y="13.5" width="4.5" height="6.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-volume-low" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z" fill="currentColor"/><path d="M15.5 9a4 4 0 0 1 0 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 4v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M7.2 7.3a7 7 0 1 0 9.6 0" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
   </svg>
@@ -167,10 +168,10 @@
               </button>
               <span class="ctrl-label-text">Kopfhörer</span>
             </span>
-            <div class="slider-wrap">
-              <input class="slider" id="volSlider" type="range" min="0" max="100" step="1" value="0" aria-label="Kopfhörer-Lautstärke">
+            <div class="slider-wrap steps-wrap" id="volWrap">
+              <input class="slider" id="volSlider" type="range" min="0" max="15" step="1" value="0" aria-label="Kopfhörer-Lautstärke">
             </div>
-            <output class="vol-val" id="volVal" for="volSlider">—</output>
+            <output class="vol-val step-val" id="volVal" for="volSlider">—</output>
           </div>
 
           <div class="monitor-status" id="monitorStatus" data-tone="muted">
