@@ -380,18 +380,21 @@
         b.fillText(m === 0 ? '0' : `−${Math.abs(m)}`, sx, yy);
       }
 
-      // --- Leuchtende Füllung: Verlauf fest am Balken (Türkis → Gold → Rot)
+      // --- Füllung: klare Zonen wie am Pult (Türkis · Gold ab −12 dB · Rot ab −3 dB)
       const lit = document.createElement('canvas');
       lit.width = barW; lit.height = usedH;
       const l = lit.getContext('2d');
       const grad = l.createLinearGradient(0, usedH, 0, 0);
       const at = (db) => Math.min(1, Math.max(0, dbToPos(db)));
-      grad.addColorStop(0, cssv('--vu-low', '#2f9f99'));
-      grad.addColorStop(at(-30), cssv('--vu-mid', '#4cc7ba'));
-      grad.addColorStop(at(-14), '#b8d48a');
-      grad.addColorStop(at(-8), cssv('--vu-warm', '#f2b65a'));
-      grad.addColorStop(at(-3), '#ff7a45');
-      grad.addColorStop(1, cssv('--vu-hot', '#ff4d42'));
+      const cG = cssv('--vu-mid', '#45b8ad');
+      const cA = cssv('--vu-warm', '#e6b15e');
+      const cR = cssv('--vu-hot', '#e5483e');
+      grad.addColorStop(0, cG);
+      grad.addColorStop(at(ZONE_AMBER), cG);
+      grad.addColorStop(at(ZONE_AMBER), cA);
+      grad.addColorStop(at(ZONE_RED), cA);
+      grad.addColorStop(at(ZONE_RED), cR);
+      grad.addColorStop(1, cR);
       l.fillStyle = grad;
       l.beginPath();
       l.roundRect(0, 0, barW, usedH, radius);

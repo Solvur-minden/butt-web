@@ -29,8 +29,8 @@ butt-web/
 │   └── settings.py         Konfiguration über Umgebungsvariablen
 ├── frontend/
 │   ├── index.html
-│   ├── styles.css          Design „Segenswelle“ (Nachtblau, Gold, Sende-Rot)
-│   ├── fonts/              Bricolage Grotesque (OFL), eingebettet
+│   ├── styles.css          Design „Segenswelle“ (ruhig: Nachtblau, Gold, Sende-Rot)
+│   ├── fonts/              Geist (OFL), eingebettet
 │   └── app.js              Canvas-Meter, Live-Verbindung, Bedienlogik
 ├── install.sh              Installer & Updater (curl … | bash)
 ├── deploy/
@@ -186,7 +186,7 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 
 Aufbau: links das Meter, in der Mitte der runde Sendeknopf mit den Servern darunter, rechts der Kanalzug (Pegel, Kopfhörer, Abhören).
 
-- **Live gehen** – den runden Knopf antippen. Er leuchtet dann rot, zeigt „ON AIR“ und die Sendezeit, und es laufen Wellen nach außen. Während des Verbindens hat er einen gelben Ring – Tippen bricht ab.
+- **Live gehen** – den runden Knopf antippen. Er wird dann rot und zeigt „ON AIR“ und die Sendezeit. Während des Verbindens hat er einen gelben Ring – Tippen bricht ab.
 - **Sendung beenden** – den Knopf *gedrückt halten*, bis sich der weiße Ring geschlossen hat.
 - **Server 1 / Server 2** – die Karten unter dem Knopf antippen und ein Profil wählen. Ist ein zweiter Server gewählt,
   startet und stoppt **ein** Knopf beide gleichzeitig (BUTT selbst kann nur einen Server; dafür läuft
