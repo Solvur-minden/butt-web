@@ -231,6 +231,7 @@ def build_state() -> dict:
         # Meter zeigt den Sendepegel (Eingang + BUTT-Gain) statt nur den Eingang
         "meter_is_stream": bool(settings.meter_include_butt_gain and g is not None and not g.muted),
     }
+    snap["station"] = settings.station_name
     snap["server_time"] = time.time()
     snap["version"] = APP_VERSION
     return snap

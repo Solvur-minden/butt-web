@@ -33,11 +33,6 @@
   }
   if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 
-  // Design: ?theme=analog | nacht | pro (merkt sich das Gerät), ?theme=standard = zurück
-  const THEMES = ['standard', 'analog', 'nacht', 'pro'];
-  if (params.has('theme')) storage.set('buttWebTheme', params.get('theme'));
-  const theme = params.get('theme') || storage.get('buttWebTheme') || 'standard';
-  if (THEMES.includes(theme) && theme !== 'standard') document.body.dataset.theme = theme;
 
   const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -180,7 +175,7 @@
   // ===================================================================
   // 3. Press-Feedback & Hold-to-confirm
   // ===================================================================
-  const PRESSABLE = '.btn, .chip, .server-item, .server-picker, .clip-led, .segmented button';
+  const PRESSABLE = '.btn, .go, .target-btn, .server-item, .src button, .mute-btn, .addr';
   document.addEventListener('pointerdown', (e) => {
     const el = e.target.closest(PRESSABLE);
     if (el && !el.disabled) el.classList.add('is-pressed');
@@ -298,7 +293,7 @@
     constructor(canvas, wrap, readouts, clipLeds) {
       this.canvas = canvas;
       this.wrap = wrap;
-      this.ctx = canvas.getContext('2d', { alpha: false });
+      this.ctx = canvas.getContext('2d');
       this.readouts = readouts;
       this.clipLeds = clipLeds;
       this.ch = [0, 1].map(() => ({
@@ -345,87 +340,64 @@
       this.canvas.width = Math.round(cw * dpr);
       this.canvas.height = Math.round(chh * dpr);
 
+      // Zwei schlanke Balken links, Skala rechts daneben (passt zu den Clip-Punkten darüber)
       const W = this.canvas.width;
       const H = this.canvas.height;
-      const padX = Math.round(10 * dpr);
-      const padY = Math.round(10 * dpr);
-      const scaleW = Math.round(34 * dpr);
-      const barW = Math.max(6, Math.floor((W - 2 * padX - scaleW) / 2));
-      const pitch = Math.max(3, Math.round(4 * dpr));
-      const segH = pitch - Math.max(1, Math.round(dpr));
-      const barH = H - 2 * padY;
-      const nSeg = Math.max(10, Math.floor(barH / pitch));
-      const usedH = nSeg * pitch;
-      const top = H - padY - usedH;
-      const xL = padX;
-      const xR = W - padX - barW;
+      const barW = Math.round(18 * dpr);
+      const gap = Math.round(8 * dpr);
+      const xL = 0;
+      const xR = barW + gap;
+      const padY = Math.round(2 * dpr);
+      const pitch = 1; // stufenlos: 1 Gerätepixel je "Segment"
+      const usedH = H - 2 * padY;
+      const nSeg = usedH;
+      const top = padY;
+      const radius = Math.round(barW / 2);
+      this.geo = { dpr, W, H, barW, pitch, segH: 1, nSeg, usedH, top, xL, xR, radius };
 
-      this.geo = { dpr, W, H, barW, pitch, segH, nSeg, usedH, top, xL, xR, scaleW };
-
-      // --- Hintergrund (unbeleuchtete LEDs + Skala) --------------------
-      // Farben kommen aus dem Design (CSS-Variablen), mit den bisherigen Werten als Vorgabe
-      const cs = getComputedStyle(document.body);
+      const cs = getComputedStyle(document.documentElement);
       const cssv = (name, fb) => cs.getPropertyValue(name).trim() || fb;
-      const offA = parseFloat(cssv('--vu-off', '0.085')) || 0.085;
-      const rgba = (hex, a) => {
-        const m = /^#([0-9a-f]{6})$/i.exec(hex);
-        if (!m) return hex;
-        const n = parseInt(m[1], 16);
-        return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
-      };
 
+      // --- Hintergrund: Balken-Spuren + Skala ----------------------------
       const bg = document.createElement('canvas');
       bg.width = W; bg.height = H;
       const b = bg.getContext('2d');
-      b.fillStyle = cssv('--vu-bg', '#0b0c0e');
-      b.fillRect(0, 0, W, H);
+      b.fillStyle = cssv('--vu-track', 'rgba(255,255,255,0.05)');
+      for (const x of [xL, xR]) {
+        b.beginPath();
+        b.roundRect(x, top, barW, usedH, radius);
+        b.fill();
+      }
+      const marks = usedH / dpr < 230 ? [0, -6, -12, -20, -40, -60] : [0, -6, -12, -20, -30, -45, -60];
+      b.font = `400 ${Math.round(11 * dpr)}px ${cssv('--font-num', 'system-ui, sans-serif')}`;
+      b.textAlign = 'left';
+      b.textBaseline = 'middle';
+      b.fillStyle = cssv('--text-faint', '#56647d');
+      const sx = xR + barW + Math.round(8 * dpr);
+      for (const m of marks) {
+        const y = top + usedH - dbToPos(m) * usedH;
+        const yy = Math.min(H - 6 * dpr, Math.max(6 * dpr, y));
+        b.fillText(m === 0 ? '0' : `−${Math.abs(m)}`, sx, yy);
+      }
 
-      // --- Beleuchtete LEDs (eine Spalte, wird pro Kanal ausgeschnitten)
+      // --- Leuchtende Füllung: Verlauf fest am Balken (Türkis → Gold → Rot)
       const lit = document.createElement('canvas');
       lit.width = barW; lit.height = usedH;
       const l = lit.getContext('2d');
+      const grad = l.createLinearGradient(0, usedH, 0, 0);
+      const at = (db) => Math.min(1, Math.max(0, dbToPos(db)));
+      grad.addColorStop(0, cssv('--vu-low', '#2f9f99'));
+      grad.addColorStop(at(-30), cssv('--vu-mid', '#4cc7ba'));
+      grad.addColorStop(at(-14), '#b8d48a');
+      grad.addColorStop(at(-8), cssv('--vu-warm', '#f2b65a'));
+      grad.addColorStop(at(-3), '#ff7a45');
+      grad.addColorStop(1, cssv('--vu-hot', '#ff4d42'));
+      l.fillStyle = grad;
+      l.beginPath();
+      l.roundRect(0, 0, barW, usedH, radius);
+      l.fill();
 
-      const vuG = cssv('--vu-green', '#3bd383');
-      const vuA = cssv('--vu-amber', '#f6b23c');
-      const vuR = cssv('--vu-red', '#ff4b40');
-      const COLORS = {
-        green: { on: vuG, off: rgba(vuG, offA) },
-        amber: { on: vuA, off: rgba(vuA, offA) },
-        red: { on: vuR, off: rgba(vuR, offA * 1.2) },
-      };
-      for (let i = 0; i < nSeg; i++) {
-        const db = posToDb((i + 0.5) / nSeg);
-        const z = COLORS[zoneOf(db)];
-        const yLocal = usedH - (i + 1) * pitch;
-        // aus
-        b.fillStyle = z.off;
-        b.fillRect(xL, top + yLocal, barW, segH);
-        b.fillRect(xR, top + yLocal, barW, segH);
-        // an
-        l.fillStyle = z.on;
-        l.fillRect(0, yLocal, barW, segH);
-        l.fillStyle = 'rgba(255,255,255,0.16)';
-        l.fillRect(0, yLocal, barW, Math.max(1, Math.round(dpr * 0.6)));
-      }
-
-      // Skala
-      const marks = usedH / dpr < 230 ? [0, -6, -12, -18, -30, -60] : [0, -3, -6, -9, -12, -18, -24, -30, -40, -50, -60];
-      const cx = W / 2;
-      b.font = `600 ${Math.round(10 * dpr)}px ${cssv('--font-num', 'system-ui, sans-serif')}`;
-      b.textAlign = 'center';
-      b.textBaseline = 'middle';
-      for (const m of marks) {
-        const y = top + usedH - dbToPos(m) * usedH;
-        const yy = Math.min(H - padY / 2, Math.max(padY / 2 + 4 * dpr, y));
-        const zone = zoneOf(m);
-        b.fillStyle = zone === 'red' ? 'rgba(255,120,110,0.75)' : zone === 'amber' ? 'rgba(246,178,60,0.6)' : 'rgba(255,255,255,0.38)';
-        b.fillText(m === 0 ? '0' : String(Math.abs(m)), cx, yy);
-        b.fillStyle = 'rgba(255,255,255,0.14)';
-        const tick = Math.round(4 * dpr);
-        b.fillRect(xL + barW + Math.round(3 * dpr), Math.round(y), tick, Math.max(1, Math.round(dpr)));
-        b.fillRect(xR - Math.round(3 * dpr) - tick, Math.round(y), tick, Math.max(1, Math.round(dpr)));
-      }
-      // Kanalbeschriftung unten
+      this.holdColor = cssv('--vu-hold', '#fff6e6');
       this.bg = bg;
       this.lit = lit;
       this.lastDrawKey = '';
@@ -481,17 +453,23 @@
 
       const ctx = this.ctx;
       ctx.globalAlpha = 1;
+      ctx.clearRect(0, 0, g.W, g.H);
       ctx.drawImage(this.bg, 0, 0);
       const xs = [g.xL, g.xR];
+      const lineH = Math.max(2, Math.round(2 * g.dpr));
+      ctx.fillStyle = this.holdColor;
       for (let i = 0; i < 2; i++) {
         const [nPeak, nRms, nHold] = n[i];
         const x = xs[i];
         // RMS: volle Helligkeit
         if (nRms > 0) this.blit(x, 0, nRms, 1);
         // Peak oberhalb RMS: gedimmt
-        if (nPeak > nRms) this.blit(x, nRms, nPeak, 0.5);
-        // Hold-Segment
-        if (nHold > 0 && nHold > nPeak) this.blit(x, nHold - 1, nHold, 1);
+        if (nPeak > nRms) this.blit(x, nRms, nPeak, 0.45);
+        // Spitzenwert-Halten: feine helle Linie
+        if (nHold > 2) {
+          const y = g.top + g.usedH - nHold;
+          ctx.fillRect(x + Math.round(2 * g.dpr), Math.max(g.top, y), g.barW - Math.round(4 * g.dpr), lineH);
+        }
       }
     }
 
@@ -650,14 +628,13 @@
   }
 
   const STREAM_TEXT = {
-    live: 'Live – On Air', connecting: 'Verbinde …', disconnecting: 'Trenne …',
-    disconnected: 'Getrennt', offline: 'Engine offline', restarting: 'Neustart …',
+    live: 'Auf Sendung', connecting: 'Verbinde mit dem Server …', disconnecting: 'Sendung wird beendet …',
+    disconnected: 'Bereit zum Senden', offline: 'BUTT ist nicht erreichbar', restarting: 'BUTT startet neu …',
   };
 
   function serverDetail(s) {
     if (!s) return '';
-    const host = s.address ? `${s.address}${s.port ? `:${s.port}` : ''}` : '';
-    return [s.type, `${host}${s.mount || ''}`].filter(Boolean).join(' · ');
+    return s.address ? `${s.address}${s.port ? `:${s.port}` : ''}` : (s.type || '');
   }
 
 
@@ -679,23 +656,22 @@
     const srv = servers.items.find((x) => x.name === name);
     let detail = srv ? serverDetail(srv) : '';
     let dot = 'idle';
-    if (state === 'none') { detail = 'Tippen, um einen zweiten Server zu wählen'; dot = 'none'; }
+    if (state === 'none') { detail = 'Tippen zum Wählen'; dot = 'none'; }
     else if (state === 'live') {
       dot = 'live';
-      detail = ['Live', stream.kbytes != null ? fmtBytes(stream.kbytes) : null,
-        stream.listeners != null ? `${nf0.format(stream.listeners)} Hörer` : null].filter(Boolean).join(' · ');
+      detail = stream.listeners != null ? `${nf0.format(stream.listeners)} Hörer` : 'Live';
     } else if (state === 'connecting') { dot = 'connecting'; detail = 'Verbinde …'; }
-    else if (state === 'disconnecting') { dot = 'connecting'; detail = 'Trenne …'; }
-    else if (state === 'restarting') { dot = 'connecting'; detail = 'Neustart …'; }
+    else if (state === 'disconnecting') { dot = 'connecting'; detail = 'Wird beendet …'; }
+    else if (state === 'restarting') { dot = 'connecting'; detail = 'Startet neu …'; }
     else if (state === 'offline' || (engine && engine.known && !engine.reachable)) {
-      dot = 'offline'; detail = slot === 2 ? 'Zweite BUTT-Instanz antwortet nicht' : 'BUTT antwortet nicht';
+      dot = 'offline'; detail = slot === 2 ? 'Zweite Instanz antwortet nicht' : 'BUTT antwortet nicht';
     }
-    setText(nameEl, name || (slot === 2 ? 'Kein zweiter Server' : (servers.items.length ? 'Kein Profil gewählt' : 'Keine Profile gefunden')));
+    setText(nameEl, name || (slot === 2 ? 'Zweiter Server' : (servers.items.length ? 'Server wählen' : 'Keine Server angelegt')));
     setText(detailEl, detail || servers.error || '');
     setData(btn, 'state', dot);
     const locked = ['live', 'connecting', 'disconnecting'].includes(state);
     setData(btn, 'locked', locked ? 1 : 0);
-    btn.title = locked ? 'Wechsel nur bei getrenntem Stream' : `Server ${slot} wählen`;
+    btn.title = locked ? 'Wechseln geht nur, wenn nicht gesendet wird' : `Server ${slot} wählen`;
   }
 
   function render() {
@@ -710,6 +686,7 @@
     const streamState = combinedState();
 
     setData(app, 'live', streamState === 'live' ? 1 : 0);
+    if (S.station) setText($('brandName'), S.station);
 
     // --- Kopfzeile -----------------------------------------------------
     if (e.restarting) { setData(el.enginePill, 'tone', 'warn'); setText(el.enginePillText, 'Neustart …'); }
@@ -740,17 +717,18 @@
     syncTimer(timers.stream, timerSecs, streamState === 'live');
 
     const sb = el.streamBtn;
-    let variant = 'start'; let mode = 'tap'; let label = 'Stream starten';
-    let hint = 'Tippen zum Verbinden'; let ico = 'i-broadcast'; let disabled = !canAct;
+    let variant = 'start'; let mode = 'tap'; let label = 'Live gehen';
+    let hint = 'Tippen zum Starten'; let ico = 'i-broadcast'; let disabled = !canAct;
     if (streamState === 'connecting') {
-      variant = 'cancel'; label = 'Abbrechen'; hint = 'Verbindungsaufbau läuft'; ico = 'i-stop';
+      variant = 'cancel'; label = 'Abbrechen'; hint = 'Tippen zum Abbrechen'; ico = 'i-stop';
     } else if (streamState === 'live') {
-      variant = 'stop'; mode = 'hold'; label = 'Stream beenden'; hint = 'Gedrückt halten'; ico = 'i-stop';
+      variant = 'stop'; mode = 'hold'; label = 'Sendung beenden'; hint = 'Halten zum Beenden'; ico = 'i-stop';
     } else if (streamState === 'disconnecting') {
-      variant = 'stop'; label = 'Trenne …'; hint = ''; ico = 'i-stop'; disabled = true;
-    } else if (streamState === 'disconnected' && servers.items.length === 0 && !servers.error) {
-      hint = 'Aktueller BUTT-Server';
+      variant = 'stop'; label = 'Wird beendet …'; hint = ''; ico = 'i-stop'; disabled = true;
+    } else if (!canAct && e.known && !e.reachable) {
+      hint = 'BUTT antwortet nicht';
     }
+    sb.setAttribute('aria-label', streamState === 'live' ? 'Sendung beenden – gedrückt halten' : label);
     if (busy.has('stream')) disabled = true;
     setData(sb, 'variant', variant);
     setData(sb, 'mode', mode);
@@ -762,10 +740,10 @@
     const showOffline = (e.known && !e.reachable) || e.restarting;
     el.offlineCover.hidden = !showOffline;
     if (showOffline) {
-      setText(el.offlineTitle, e.restarting ? 'BUTT-Engine startet neu …' : 'BUTT ist nicht erreichbar');
+      setText(el.offlineTitle, e.restarting ? 'BUTT startet neu …' : 'BUTT ist nicht erreichbar');
       setText(el.offlineDetail, e.restarting
-        ? 'Der Dienst wird neu gestartet. Status wird automatisch aktualisiert.'
-        : `${e.error || 'Der Command-Server antwortet nicht.'}${e.restart_available ? '' : ' Neustart ist nicht konfiguriert.'}`);
+        ? 'Das dauert ein paar Sekunden. Die Anzeige aktualisiert sich von selbst.'
+        : `${(e.error || 'BUTT antwortet nicht auf Befehle').replace(/\.?$/, '.')}${e.restart_available ? ' Halte den Knopf, um BUTT neu zu starten.' : ''}`);
       el.restartInline.hidden = !e.restart_available;
       el.restartInline.disabled = !wsUp || e.restarting || busy.has('restart');
     }
@@ -814,10 +792,10 @@
     if (!el.meterOverlay.hidden) setText(el.meterOverlayText, m.error ? `Kein Audio-Eingang\n${m.error}` : 'Kein Audio-Eingang');
     const lv = S.level || {};
     const streamLevel = meterLive && m.source !== 'demo' && lv.meter_is_stream;
-    setText(el.meterSource, m.source === 'demo' ? 'dBFS · Demo'
-      : streamLevel ? 'Sendepegel · dBFS'
-        : meterLive ? 'Eingang · dBFS'
-          : m.fallback === 'butt' ? 'BUTT-Pegel · 1 Hz' : 'dBFS · kein Signal');
+    setText(el.meterSource, m.source === 'demo' ? 'Demo-Signal'
+      : streamLevel ? 'Sendepegel'
+        : meterLive ? 'Eingangspegel'
+          : m.fallback === 'butt' ? 'Pegel von BUTT' : 'Kein Signal');
     el.meterSource.title = streamLevel
       ? `Zeigt, was gesendet wird: Eingang plus BUTT-Gain (${fmtGain(lv.meter_gain_db)} dB)`
       : meterLive ? 'Zeigt den Eingang (ohne BUTTs eigene Verstärkung)' : '';
@@ -867,7 +845,7 @@
   function setVolumeUI(pos) {
     const v = Math.max(0, Math.min(100, Math.round(Number(pos) || 0)));
     el.volSlider.style.setProperty('--pct', `${v}%`);
-    setText(el.volVal, `${v} %`);
+    if (el.volVal._v !== v) { el.volVal._v = v; el.volVal.innerHTML = `${v}<span class="unit">%</span>`; }
     el.volVal.title = v ? `${fmtGain(volPosToDb(v))} dB (PipeWire ${posToPct(v)} %)` : 'Aus';
     return v;
   }
@@ -965,6 +943,7 @@
     if (el.muteBtn.disabled !== volDisabled) el.muteBtn.disabled = volDisabled;
     if (!hasSink) {
       setText(el.volVal, '—');
+      el.volVal._v = null;
     } else if (performance.now() > volHoldUntil) {
       const pos = volPosFor(mon.volume);
       if (el.volSlider.value !== String(pos)) el.volSlider.value = String(pos);
@@ -1278,7 +1257,11 @@
     tickTimers();
     const now = new Date();
     const t = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
-    if (t !== lastClock) { lastClock = t; clock.textContent = t; clock.dateTime = now.toISOString(); }
+    if (t !== lastClock) {
+      lastClock = t;
+      clock.innerHTML = `${t.slice(0, 5)}<span>${t.slice(5)}</span>`;
+      clock.dateTime = now.toISOString();
+    }
   }, 200);
 
   setInterval(() => Live.watchdog(), 2000);

@@ -3,12 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0b0d">
+  <meta name="theme-color" content="#0a1424">
   <meta name="color-scheme" content="dark">
-  <title>BUTT Control</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121418'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23f2463d'/%3E%3C/svg%3E">
+  <title>Studio – BUTT</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f1c30'/%3E%3Cpath d='M5 16c2.6 0 2.6-6 5.2-6s2.6 12 5.2 12 2.6-12 5.2-12 2.6 6 6.4 6' fill='none' stroke='%23f2b65a' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="themes.css">
 </head>
 <body>
   <!-- Icon-Sprite -->
@@ -33,32 +32,23 @@
   </svg>
 
   <div class="app" id="app" data-ws="connecting">
-    <!-- ========================= Kopfzeile ========================= -->
+    <!-- Kopf: nur Anzeige (am Rand keine Bedienelemente) -->
     <header class="topbar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <div class="brand-text">
-          <span class="brand-name">BUTT</span>
-          <span class="brand-sub">Studio Control</span>
-        </div>
+        <svg class="brand-wave" viewBox="0 0 34 20" aria-hidden="true"><path d="M2 10c3.2 0 3.2-7 6.4-7s3.2 14 6.4 14 3.2-14 6.4-14 3.2 7 6.4 7 3.2-4 4.4-4"/></svg>
+        <span class="brand-name" id="brandName">Segenswelle</span>
+        <span class="brand-sub">Studio</span>
       </div>
-
-
-      <div class="topbar-right">
-        <div class="pill" id="enginePill" data-tone="muted">
-          <span class="dot"></span><span id="enginePillText">Engine …</span>
-        </div>
-        <time class="clock" id="clock">--:--:--</time>
-      </div>
+      <div class="pill" id="enginePill" data-tone="muted" hidden><span class="dot"></span><span id="enginePillText"></span></div>
+      <time class="clock" id="clock">--:--</time>
     </header>
 
-    <!-- ========================= Konsole ========================= -->
-    <main class="console">
-      <!-- VU-Meter -->
-      <section class="panel meter-panel" aria-label="Eingangspegel">
-        <div class="clip-row">
-          <button class="clip-led" id="clipL" type="button" aria-label="Clip links zurücksetzen">CLIP</button>
-          <button class="clip-led" id="clipR" type="button" aria-label="Clip rechts zurücksetzen">CLIP</button>
+    <main class="stage">
+      <!-- Sendepegel -->
+      <section class="meter" aria-label="Sendepegel">
+        <div class="meter-head">
+          <button class="clip-led" id="clipL" type="button" aria-label="Übersteuerung links zurücksetzen"></button>
+          <button class="clip-led" id="clipR" type="button" aria-label="Übersteuerung rechts zurücksetzen"></button>
         </div>
         <div class="meter-wrap" id="meterWrap">
           <canvas id="meter" aria-hidden="true"></canvas>
@@ -68,139 +58,124 @@
           </div>
         </div>
         <div class="meter-foot">
-          <div class="peak-read"><span class="ch">L</span><span class="val" id="peakL">−∞</span></div>
-          <div class="peak-read"><span class="ch">R</span><span class="val" id="peakR">−∞</span></div>
+          <span class="peak-read"><span class="ch">L</span><span class="val" id="peakL">−∞</span></span>
+          <span class="peak-read"><span class="ch">R</span><span class="val" id="peakR">−∞</span></span>
         </div>
-        <div class="meter-source" id="meterSource">dBFS</div>
+        <div class="meter-source" id="meterSource">Sendepegel</div>
       </section>
 
-      <div class="deck">
-        <!-- Stream -->
-        <section class="panel stream-panel" id="streamPanel" data-state="disconnected" aria-label="Stream">
-          <div class="stream-status">
-            <div class="onair-row">
-              <div class="onair" id="onair" aria-hidden="true"><span>ON AIR</span></div>
-              <div class="stream-label">
-                <span class="eyebrow">Stream</span>
-                <span class="state-text" id="streamStateText">Getrennt</span>
-              </div>
-              <span class="badge badge-warn" id="silenceBadge" hidden>Stille</span>
-            </div>
-            <div class="timer" id="streamTimer" aria-live="off">00:00:00</div>
-            <div class="targets" id="targets">
-              <button class="target-btn" id="serverPicker" data-slot="1" data-state="idle" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
-                <span class="target-dot" aria-hidden="true"></span>
-                <span class="target-text">
-                  <span class="target-k">Server 1</span>
-                  <span class="target-name" id="serverName">—</span>
-                  <span class="target-detail" id="serverDetail"></span>
-                </span>
-                <svg class="ico chevron"><use href="#i-chevron"/></svg>
-                <svg class="ico lock"><use href="#i-lock"/></svg>
-              </button>
-              <button class="target-btn" id="serverPicker2" data-slot="2" data-state="none" type="button" aria-haspopup="dialog" aria-controls="serverSheet" hidden>
-                <span class="target-dot" aria-hidden="true"></span>
-                <span class="target-text">
-                  <span class="target-k">Server 2</span>
-                  <span class="target-name" id="serverName2">—</span>
-                  <span class="target-detail" id="serverDetail2"></span>
-                </span>
-                <svg class="ico chevron"><use href="#i-chevron"/></svg>
-                <svg class="ico lock"><use href="#i-lock"/></svg>
-              </button>
-            </div>
-          </div>
+      <!-- Sendung: großer Knopf in der Mitte -->
+      <section class="hero" id="streamPanel" data-state="disconnected" aria-label="Sendung">
+        <div class="hero-head">
+          <p class="state"><span class="lamp" aria-hidden="true"></span><span id="streamStateText">Bereit zum Senden</span></p>
+          <span class="badge" id="silenceBadge" hidden>Kein Signal</span>
+        </div>
 
-          <div class="stream-actions">
-            <button class="btn btn-xl btn-golive" id="streamBtn" type="button" data-mode="tap">
-              <span class="hold-fill" aria-hidden="true"></span>
-              <span class="btn-inner">
-                <svg class="ico"><use href="#i-broadcast"/></svg>
-                <span class="btn-label" id="streamBtnLabel">Stream starten</span>
-              </span>
-              <span class="btn-hint" id="streamBtnHint">Tippen zum Verbinden</span>
-            </button>
-          </div>
+        <div class="wave">
+          <span class="ripple" aria-hidden="true"></span>
+          <span class="ripple" aria-hidden="true"></span>
+          <span class="ripple" aria-hidden="true"></span>
+          <button class="go" id="streamBtn" type="button" data-variant="start" data-mode="tap">
+            <svg class="hold-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48.6" pathLength="100"/></svg>
+            <span class="onair-tag" aria-hidden="true">ON AIR</span>
+            <span class="go-time" id="streamTimer">00:00:00</span>
+            <span class="btn-inner go-icon" aria-hidden="true"><svg class="ico"><use href="#i-broadcast"/></svg></span>
+            <span class="go-title" id="streamBtnLabel">Live gehen</span>
+            <span class="go-hint" id="streamBtnHint">Tippen zum Starten</span>
+          </button>
+        </div>
 
-          <div class="offline-cover" id="offlineCover" hidden>
-            <svg class="ico ico-lg"><use href="#i-alert"/></svg>
-            <div class="offline-text">
-              <strong id="offlineTitle">BUTT ist nicht erreichbar</strong>
-              <span id="offlineDetail">Der Command-Server antwortet nicht.</span>
-            </div>
-            <button class="btn btn-md btn-ghost restart-btn" id="restartInline" type="button" data-mode="hold">
-              <span class="hold-fill" aria-hidden="true"></span>
-              <span class="btn-inner"><svg class="ico"><use href="#i-power"/></svg><span>Engine neu starten</span></span>
-              <span class="btn-hint">Halten</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- Bedienfeld: Pegel, Abhören, Kopfhörer -->
-        <section class="panel controls-panel" id="monitorPanel" data-mode="off" data-state="off" aria-label="Pegel und Abhören">
-          <div class="ctrl-row" id="gainRow">
-            <span class="ctrl-label">
-              <span class="ctrl-ico" aria-hidden="true"><svg class="ico"><use href="#i-mic"/></svg></span>
-              <span class="ctrl-label-stack">
-                <span>Pegel</span>
-                <span class="ctrl-sub" id="gainSub" data-tone="muted" hidden></span>
-              </span>
+        <div class="targets">
+          <button class="target-btn" id="serverPicker" data-slot="1" data-state="idle" type="button" aria-haspopup="dialog" aria-controls="serverSheet">
+            <span class="target-dot" aria-hidden="true"></span>
+            <span class="target-text">
+              <span class="target-name" id="serverName">—</span>
+              <span class="target-detail" id="serverDetail"></span>
             </span>
-            <div class="slider-wrap gain-wrap">
-              <input class="slider" id="gainSlider" type="range" min="0" max="150" step="1" value="0" aria-label="Eingangspegel">
-            </div>
-            <output class="vol-val db-val lcd" id="gainVal" for="gainSlider">—</output>
-          </div>
-
-          <div class="ctrl-row">
-            <span class="ctrl-label"><span class="ctrl-ico head-tile" aria-hidden="true"><svg class="ico head-ico"><use href="#i-headphones"/></svg></span>Abhören</span>
-            <div class="segmented" id="monitorModes" role="radiogroup" aria-label="Abhörquelle">
-              <button type="button" role="radio" data-mode="off" aria-checked="true">Aus</button>
-              <button type="button" role="radio" data-mode="input" aria-checked="false"><span class="seg-dot"></span>Eingang</button>
-              <button type="button" role="radio" data-mode="live" aria-checked="false"><span class="seg-dot"></span>Live-Stream</button>
-            </div>
-            <span class="ctrl-spacer"></span>
-          </div>
-
-          <div class="ctrl-row">
-            <span class="ctrl-label">
-              <button class="btn btn-ghost btn-icon mute-btn" id="muteBtn" type="button" aria-pressed="false" aria-label="Kopfhörer stumm schalten">
-                <span class="btn-inner"><svg class="ico"><use href="#i-volume"/></svg></span>
-              </button>
-              <span class="ctrl-label-text">Kopfhörer</span>
+            <svg class="ico lock"><use href="#i-lock"/></svg>
+          </button>
+          <button class="target-btn" id="serverPicker2" data-slot="2" data-state="none" type="button" aria-haspopup="dialog" aria-controls="serverSheet" hidden>
+            <span class="target-dot" aria-hidden="true"></span>
+            <span class="target-text">
+              <span class="target-name" id="serverName2">—</span>
+              <span class="target-detail" id="serverDetail2"></span>
             </span>
-            <div class="slider-wrap">
-              <input class="slider" id="volSlider" type="range" min="0" max="100" step="1" value="0" aria-label="Kopfhörer-Lautstärke">
-            </div>
-            <output class="vol-val lcd" id="volVal" for="volSlider">—</output>
-          </div>
+            <svg class="ico lock"><use href="#i-lock"/></svg>
+          </button>
+        </div>
 
+        <!-- BUTT nicht erreichbar -->
+        <div class="offline-cover" id="offlineCover" hidden>
+          <svg class="ico ico-lg"><use href="#i-alert"/></svg>
+          <strong id="offlineTitle">BUTT ist nicht erreichbar</strong>
+          <span id="offlineDetail">Der Command-Server antwortet nicht.</span>
+          <button class="btn btn-md btn-ghost restart-btn" id="restartInline" type="button" data-mode="hold">
+            <span class="hold-fill" aria-hidden="true"></span>
+            <span class="btn-inner"><svg class="ico"><use href="#i-power"/></svg><span>BUTT neu starten</span></span>
+            <span class="btn-hint">Halten</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Kanalzug: Pegel, Kopfhörer, Abhören -->
+      <section class="strip" id="monitorPanel" data-mode="off" data-state="off" aria-label="Pegel und Abhören">
+        <div class="ch" id="gainRow">
+          <span class="ch-name">Pegel</span>
+          <output class="ch-val" id="gainVal" for="gainSlider">—</output>
+          <div class="fader">
+            <div class="ticks" aria-hidden="true">
+              <i style="--f:0"></i><i style="--f:.1667"></i><i style="--f:.3333"></i><i style="--f:.5"></i>
+              <i class="mark" style="--f:.6667"></i><i style="--f:.8333"></i><i style="--f:1"></i>
+            </div>
+            <input class="vslider" id="gainSlider" type="range" min="0" max="150" step="1" value="0" aria-label="Eingangspegel">
+          </div>
+          <span class="ch-foot ch-sub" id="gainSub" data-tone="muted" hidden></span>
+        </div>
+
+        <div class="ch">
+          <span class="ch-name">Kopfhörer</span>
+          <output class="ch-val" id="volVal" for="volSlider">—</output>
+          <div class="fader">
+            <div class="ticks" aria-hidden="true">
+              <i style="--f:0"></i><i style="--f:.25"></i><i style="--f:.5"></i><i style="--f:.75"></i><i style="--f:1"></i>
+            </div>
+            <input class="vslider" id="volSlider" type="range" min="0" max="100" step="1" value="0" aria-label="Kopfhörer-Lautstärke">
+          </div>
+          <button class="mute-btn" id="muteBtn" type="button" aria-pressed="false" aria-label="Kopfhörer stumm schalten">
+            <span class="btn-inner"><svg class="ico"><use href="#i-volume"/></svg></span>
+          </button>
+        </div>
+
+        <div class="listen">
+          <span class="ch-name">Abhören</span>
+          <div class="src" id="monitorModes" role="radiogroup" aria-label="Abhörquelle">
+            <button type="button" role="radio" data-mode="off" aria-checked="true"><span class="seg-dot"></span>Aus</button>
+            <button type="button" role="radio" data-mode="input" aria-checked="false"><span class="seg-dot"></span>Eingang</button>
+            <button type="button" role="radio" data-mode="live" aria-checked="false"><span class="seg-dot"></span>Live-Stream</button>
+          </div>
           <div class="monitor-status" id="monitorStatus" data-tone="muted">
-            <span class="dot"></span>
             <span class="monitor-status-text" id="monitorStatusText">Abhören aus</span>
-            <button class="link-btn" id="urlBtn" type="button" aria-haspopup="dialog" aria-controls="urlSheet">
-              <svg class="ico"><use href="#i-broadcast"/></svg>
-              <span id="urlBtnText">Live-Adresse</span>
-            </button>
           </div>
-        </section>
-      </div>
+          <button class="addr" id="urlBtn" type="button" aria-haspopup="dialog" aria-controls="urlSheet">
+            <svg class="ico"><use href="#i-broadcast"/></svg>
+            <span id="urlBtnText">Live-Adresse</span>
+          </button>
+        </div>
+      </section>
     </main>
 
-    <!-- ========================= Systemleiste ========================= -->
+    <!-- Fuß: nur Anzeige -->
     <footer class="sysbar">
-      <div class="sys-items">
-        <div class="sys" id="sysEngine" data-tone="muted"><span class="dot"></span><span class="k">BUTT</span><span class="v" id="sysEngineText">—</span></div>
-        <div class="sys" id="sysService" data-tone="muted"><span class="dot"></span><span class="k">Dienst</span><span class="v" id="sysServiceText">—</span></div>
-        <div class="sys" id="sysAudio" data-tone="muted"><span class="dot"></span><span class="k">Audio</span><span class="v" id="sysAudioText">—</span></div>
-        <div class="sys" id="sysWs" data-tone="muted"><span class="dot"></span><span class="k">Live-Daten</span><span class="v" id="sysWsText">verbinde …</span></div>
-      </div>
+      <div class="sys" id="sysEngine" data-tone="muted"><span class="dot"></span><span class="k">BUTT</span><span class="v" id="sysEngineText">…</span></div>
+      <div class="sys" id="sysService" data-tone="muted"><span class="dot"></span><span class="k">Dienst</span><span class="v" id="sysServiceText">…</span></div>
+      <div class="sys" id="sysAudio" data-tone="muted"><span class="dot"></span><span class="k">Audio</span><span class="v" id="sysAudioText">…</span></div>
+      <div class="sys sys-end" id="sysWs" data-tone="muted"><span class="dot"></span><span class="v" id="sysWsText">verbinde …</span></div>
     </footer>
 
     <!-- Verbindungsbanner -->
     <div class="conn-banner" id="connBanner" role="status" hidden>
       <span class="spinner" aria-hidden="true"></span>
-      <span>Verbindung zum Studio-Backend getrennt – verbinde neu …</span>
+      <span>Verbindung zum Studio getrennt – verbinde neu …</span>
     </div>
   </div>
 
@@ -233,7 +208,7 @@
       <button class="icon-btn" id="urlClose" type="button" aria-label="Schließen"><svg class="ico"><use href="#i-x"/></svg></button>
     </div>
     <form class="url-form" id="urlForm" autocomplete="off">
-      <p class="url-hint">Die Adresse, unter der die Hörer den Stream öffnen. Wird für <strong>Abhören → Live-Stream</strong> verwendet.</p>
+      <p class="url-hint">Die Adresse, unter der die Hörer den Stream öffnen. Damit hörst du unter <strong>Abhören</strong> den echten Live-Stream.</p>
       <input class="url-input" id="urlInput" type="text" inputmode="url" enterkeyhint="done"
              placeholder="http://segenswelle.de:8000/mgm-kutenhausen" spellcheck="false" autocapitalize="off">
       <div class="url-current" id="urlCurrent"></div>

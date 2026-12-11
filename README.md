@@ -29,8 +29,9 @@ butt-web/
 │   └── settings.py         Konfiguration über Umgebungsvariablen
 ├── frontend/
 │   ├── index.html
-│   ├── styles.css
-│   └── app.js              Canvas-VU-Meter, Live-Verbindung, Bedienlogik
+│   ├── styles.css          Design „Segenswelle“ (Nachtblau, Gold, Sende-Rot)
+│   ├── fonts/              Bricolage Grotesque (OFL), eingebettet
+│   └── app.js              Canvas-Meter, Live-Verbindung, Bedienlogik
 ├── install.sh              Installer & Updater (curl … | bash)
 ├── deploy/
 │   ├── butt-engine.service BUTT headless als Dienst
@@ -183,26 +184,27 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 
 ## Bedienung
 
-- **Stream starten** – Tippen. Verbindet mit dem gewählten Server-Profil (`butt -s "<Name>"`).
-- **Stream beenden / Engine-Neustart** – *gedrückt halten*, bis der Balken voll ist. Der Neustart sitzt im Server-Fenster (und erscheint automatisch, wenn BUTT nicht antwortet).
-- **Server 1 / Server 2** – im Stream-Feld antippen und Profil wählen. Ist ein zweiter Server gewählt,
+Aufbau: links das Meter, in der Mitte der runde Sendeknopf mit den Servern darunter, rechts der Kanalzug (Pegel, Kopfhörer, Abhören).
+
+- **Live gehen** – den runden Knopf antippen. Er leuchtet dann rot, zeigt „ON AIR“ und die Sendezeit, und es laufen Wellen nach außen. Während des Verbindens hat er einen gelben Ring – Tippen bricht ab.
+- **Sendung beenden** – den Knopf *gedrückt halten*, bis sich der weiße Ring geschlossen hat.
+- **Server 1 / Server 2** – die Karten unter dem Knopf antippen und ein Profil wählen. Ist ein zweiter Server gewählt,
   startet und stoppt **ein** Knopf beide gleichzeitig (BUTT selbst kann nur einen Server; dafür läuft
   eine zweite BUTT-Instanz `butt-engine2.service` auf Port 1257 mit einer Kopie der Profile).
-  *Kein zweiter Server* = nur Server 1. Die Auswahl bleibt über Neustarts erhalten.
-- **Abhören** – Kopfhörer an der 3,5-mm-Buchse des Pi:
-  - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
-  - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
-  - Lautstärke und Stumm regeln die Kopfhörerbuchse selbst. Der Regler arbeitet wie am Handy: stufenlos, aber mit Handy-Lautstärkekurve (wie bei Android, ganz links ≈ −58 dB … rechts 0 dB), sodass jeder Regelweg etwa gleich viel lauter klingt. Lauter stellen hebt die Stummschaltung auf.
-  - **Live-Adresse** (Knopf unten im Bedienfeld): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
-- **Pegel** – Regler für die Eingangsverstärkung des USB-Sticks (Strich = 100 %). Wirkt auf Stream, Meter und Abhören; über 100 % wird digital verstärkt (gelb). Bleibt nach Neustart erhalten.
-  Die Zahl rechts ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Regler auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.
+  *Kein zweiter Server* = nur Server 1. Die Auswahl bleibt über Neustarts erhalten. Während der Sendung sind die Karten gesperrt.
+- **Pegel** (senkrechter Fader) – Eingangsverstärkung des USB-Sticks; der Strich ist 100 %. Wirkt auf Stream, Meter und Abhören; darüber wird digital verstärkt (Zahl wird orange). Bleibt nach Neustart erhalten.
+  Die Zahl darüber ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Fader auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.
   BUTTs Gain lässt sich nicht fernsteuern – ändern über das Menü **„BUTT-Einstellungen“**; die Anzeige übernimmt den neuen Wert sofort.
   Änderungen am Eingang von außen (alsamixer, wpctl, …) erscheinen ebenfalls sofort.
-- **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt; die Clip-LED leuchtet auch, wenn erst BUTTs Verstärkung übersteuert. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
-- **Design** – Varianten zum Ausprobieren: `?theme=analog` (warmes Vintage-Studio), `?theme=nacht` (modern, Nachtblau), `?theme=pro` (schwarz, technisch); `?theme=standard` = zurück. Das Gerät merkt sich die Wahl. Schriften sind eingebettet (`frontend/fonts/`, OFL).
+- **Kopfhörer** (senkrechter Fader) – Lautstärke der 3,5-mm-Buchse, stufenlos mit Handy-Lautstärkekurve (wie bei Android, unten ≈ −58 dB … oben 0 dB), sodass jeder Regelweg etwa gleich viel lauter klingt. Die Taste darunter schaltet stumm; lauter stellen hebt die Stummschaltung auf.
+- **Abhören** – was auf dem Kopfhörer zu hören ist:
+  - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
+  - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
+  - **Live-Adresse** (Knopf ganz unten): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
+- **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt. Hell = RMS, blass = Spitze, feine Linie = gehaltene Spitze (1,5 s). Die Punkte darüber werden rot, wenn übersteuert wird (auch erst durch BUTTs Verstärkung). Antippen setzt sie zurück. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
+- **Sendername** oben links: `STATION_NAME` in `/etc/default/butt-web`.
 - **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
-- **VU-Meter** – helle Segmente = RMS, gedimmte = Peak, Linie = Peak-Hold (1,5 s). Antippen setzt Clip-LEDs und Hold zurück.
-- Der Engine-Neustart ist gesperrt, solange gesendet wird.
+- **BUTT neu starten** – im Server-Fenster (und automatisch im Sendebereich, wenn BUTT nicht antwortet) *gedrückt halten*. Gesperrt, solange gesendet wird.
 
 ## Fehlersuche
 

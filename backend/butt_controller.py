@@ -419,7 +419,7 @@ class ButtController:
         self.error = None
         if self.restarting:
             self.restarting = False
-            self._toast("success", "BUTT-Engine wurde neu gestartet")
+            self._toast("success", "BUTT wurde neu gestartet")
         elif recovered:
             self._toast("success", "BUTT ist wieder erreichbar")
         first = not self._seen_ok
@@ -432,14 +432,14 @@ class ButtController:
         # --- Stream-Übergänge -------------------------------------------
         if prev_state == "live" and new_state != "live":
             if pending == "disconnect":
-                self._toast("info", "Stream beendet")
+                self._toast("info", "Sendung beendet")
             elif new_state == "connecting":
                 self._toast("warning", "Verbindung unterbrochen – BUTT verbindet neu …")
             else:
-                self._toast("error", "Stream abgebrochen")
+                self._toast("error", "Sendung abgebrochen – Verbindung zum Server verloren")
         if new_state == "live" and prev_state not in (None, "live"):
             target = self.active_server or self.selected_server
-            self._toast("success", f"On Air{f' – {target}' if target else ''}")
+            self._toast("success", f"Auf Sendung{f' bei {target}' if target else ''}")
         if new_state == "live" and first and self.active_server is None:
             self.active_server = self.selected_server  # z. B. Auto-Connect beim BUTT-Start
 
