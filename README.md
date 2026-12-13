@@ -29,8 +29,8 @@ butt-web/
 │   └── settings.py         Konfiguration über Umgebungsvariablen
 ├── frontend/
 │   ├── index.html
-│   ├── styles.css          Design „Segenswelle“ (ruhig: Nachtblau, Gold, Sende-Rot)
-│   ├── fonts/              Geist (OFL), eingebettet
+│   ├── styles.css          Design „Abendstudio“ (dunkel, große Sendezeit, Meter-Band)
+│   ├── fonts/              Instrument Sans (OFL), eingebettet
 │   └── app.js              Canvas-Meter, Live-Verbindung, Bedienlogik
 ├── install.sh              Installer & Updater (curl … | bash)
 ├── deploy/
@@ -184,24 +184,24 @@ Nach Änderungen: `sudo systemctl restart butt-web`.
 
 ## Bedienung
 
-Aufbau: links das Meter, in der Mitte der runde Sendeknopf mit den Servern darunter, rechts der Kanalzug (Pegel, Kopfhörer, Abhören).
+Aufbau: oben das Meter als breites Band, links groß die Sendezeit mit Servern und Sendeknopf, rechts die Regler (Pegel, Kopfhörer, Abhören).
 
-- **Live gehen** – den runden Knopf antippen. Er wird dann rot und zeigt „ON AIR“ und die Sendezeit. Während des Verbindens hat er einen gelben Ring – Tippen bricht ab.
-- **Sendung beenden** – den Knopf *gedrückt halten*, bis sich der weiße Ring geschlossen hat.
-- **Server 1 / Server 2** – die Karten unter dem Knopf antippen und ein Profil wählen. Ist ein zweiter Server gewählt,
+- **Live gehen** – den hellen Knopf unten links antippen. Während des Verbindens ist er gelb umrandet – Tippen bricht ab. Auf Sendung wird er rot, die Sendezeit leuchtet auf, daneben steht, seit wann gesendet wird.
+- **Sendung beenden** – den roten Knopf *gedrückt halten*, bis er sich von links nach rechts gefüllt hat.
+- **Server 1 / Server 2** – die Felder über dem Knopf antippen und ein Profil wählen. Ist ein zweiter Server gewählt,
   startet und stoppt **ein** Knopf beide gleichzeitig (BUTT selbst kann nur einen Server; dafür läuft
   eine zweite BUTT-Instanz `butt-engine2.service` auf Port 1257 mit einer Kopie der Profile).
   *Kein zweiter Server* = nur Server 1. Die Auswahl bleibt über Neustarts erhalten. Während der Sendung sind die Karten gesperrt.
-- **Pegel** (senkrechter Fader) – Eingangsverstärkung des USB-Sticks; der Strich ist 100 %. Wirkt auf Stream, Meter und Abhören; darüber wird digital verstärkt (Zahl wird orange). Bleibt nach Neustart erhalten.
-  Die Zahl darüber ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Fader auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.
+- **Pegel** – Eingangsverstärkung des USB-Sticks; der Strich ist 100 %. Wirkt auf Stream, Meter und Abhören; darüber wird digital verstärkt (Zahl wird orange). Bleibt nach Neustart erhalten.
+  Die Zahl darüber ist die **Gesamtverstärkung in dB**: Eingang + BUTTs eigener Gain-Regler (und Mixer). Darunter steht live, was davon in BUTT eingestellt ist („BUTT +6,0 dB“). Steht der Regler auf dem Strich, entspricht die Zahl genau dem Wert in BUTT.
   BUTTs Gain lässt sich nicht fernsteuern – ändern über das Menü **„BUTT-Einstellungen“**; die Anzeige übernimmt den neuen Wert sofort.
   Änderungen am Eingang von außen (alsamixer, wpctl, …) erscheinen ebenfalls sofort.
-- **Kopfhörer** (senkrechter Fader) – Lautstärke der 3,5-mm-Buchse, stufenlos mit Handy-Lautstärkekurve (wie bei Android, unten ≈ −58 dB … oben 0 dB), sodass jeder Regelweg etwa gleich viel lauter klingt. Die Taste darunter schaltet stumm; lauter stellen hebt die Stummschaltung auf.
+- **Kopfhörer** – Lautstärke der 3,5-mm-Buchse, stufenlos mit Handy-Lautstärkekurve (wie bei Android, links ≈ −58 dB … rechts 0 dB), sodass jeder Regelweg etwa gleich viel lauter klingt. Die Taste daneben schaltet stumm; lauter stellen hebt die Stummschaltung auf.
 - **Abhören** – was auf dem Kopfhörer zu hören ist:
   - *Eingang*: das Signal vom USB-Stick ohne spürbare Verzögerung
   - *Live-Stream*: der echte Stream vom Server, wie ihn die Hörer bekommen – einige Sekunden verzögert. Ist der Stream nicht online, wartet die Anzeige und verbindet automatisch, sobald er läuft. Zählt am Server als ein Hörer.
-  - **Live-Adresse** (Knopf ganz unten): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
-- **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt. Hell = RMS, blass = Spitze, feine Linie = gehaltene Spitze (1,5 s). Die Punkte darüber werden rot, wenn übersteuert wird (auch erst durch BUTTs Verstärkung). Antippen setzt sie zurück. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
+  - **Live-Adresse** (unten rechts im Regler-Feld): die Adresse, unter der die Hörer den Stream öffnen, selbst eintragen – z. B. `segenswelle.de:8000/mgm-kutenhausen`. *Automatisch* nimmt wieder die Adresse aus dem Server-Profil.
+- **Meter** – zeigt den **Sendepegel** (Eingang + BUTT-Gain), also das, was bei den Hörern ankommt. Hell = RMS, blass = Spitze, feiner Strich = gehaltene Spitze (1,5 s). Die Punkte neben den Werten werden rot, wenn übersteuert wird (auch erst durch BUTTs Verstärkung). Antippen setzt sie zurück. Ein eingeschalteter BUTT-Kompressor ist nicht eingerechnet.
 - **Sendername** oben links: `STATION_NAME` in `/etc/default/butt-web`.
 - **Pi-Display (Kiosk)** – rundum bleibt ein Rand ohne Bedienelemente, weil Touchscreens dort ungenau reagieren; Kopf- und Statusleiste sind reine Anzeige.
 - **BUTT neu starten** – im Server-Fenster (und automatisch im Sendebereich, wenn BUTT nicht antwortet) *gedrückt halten*. Gesperrt, solange gesendet wird.

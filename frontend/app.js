@@ -175,7 +175,7 @@
   // ===================================================================
   // 3. Press-Feedback & Hold-to-confirm
   // ===================================================================
-  const PRESSABLE = '.btn, .go, .target-btn, .server-item, .src button, .mute-btn, .addr';
+  const PRESSABLE = '.btn, .target-btn, .server-item, .segmented button, .mute-btn, .addr';
   document.addEventListener('pointerdown', (e) => {
     const el = e.target.closest(PRESSABLE);
     if (el && !el.disabled) el.classList.add('is-pressed');
@@ -335,59 +335,59 @@
     layout() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const rect = this.wrap.getBoundingClientRect();
-      const cw = Math.max(40, Math.round(rect.width));
-      const chh = Math.max(60, Math.round(rect.height));
+      const cw = Math.max(60, Math.round(rect.width));
+      const chh = Math.max(40, Math.round(rect.height));
       this.canvas.width = Math.round(cw * dpr);
       this.canvas.height = Math.round(chh * dpr);
 
-      // Zwei schlanke Balken links, Skala rechts daneben (passt zu den Clip-Punkten darüber)
+      // Zwei waagerechte Balken (passen zu L/R und den Werten daneben), Skala darunter
       const W = this.canvas.width;
       const H = this.canvas.height;
-      const barW = Math.round(18 * dpr);
-      const gap = Math.round(8 * dpr);
-      const xL = 0;
-      const xR = barW + gap;
-      const padY = Math.round(2 * dpr);
-      const pitch = 1; // stufenlos: 1 Gerätepixel je "Segment"
-      const usedH = H - 2 * padY;
-      const nSeg = usedH;
-      const top = padY;
-      const radius = Math.round(barW / 2);
-      this.geo = { dpr, W, H, barW, pitch, segH: 1, nSeg, usedH, top, xL, xR, radius };
+      const barH = Math.round(12 * dpr);
+      const yL = Math.round(2 * dpr);
+      const yR = yL + barH + Math.round(10 * dpr);
+      const usedW = W;
+      const radius = Math.round(barH / 2);
+      this.geo = { dpr, W, H, barH, yL, yR, usedW, nSeg: usedW, radius };
 
       const cs = getComputedStyle(document.documentElement);
       const cssv = (name, fb) => cs.getPropertyValue(name).trim() || fb;
 
-      // --- Hintergrund: Balken-Spuren + Skala ----------------------------
+      // --- Hintergrund: Spuren + Skala --------------------------------------
       const bg = document.createElement('canvas');
       bg.width = W; bg.height = H;
       const b = bg.getContext('2d');
-      b.fillStyle = cssv('--vu-track', 'rgba(255,255,255,0.05)');
-      for (const x of [xL, xR]) {
+      b.fillStyle = cssv('--vu-track', '#272d36');
+      for (const y of [yL, yR]) {
         b.beginPath();
-        b.roundRect(x, top, barW, usedH, radius);
+        b.roundRect(0, y, usedW, barH, radius);
         b.fill();
       }
-      const marks = usedH / dpr < 230 ? [0, -6, -12, -20, -40, -60] : [0, -6, -12, -20, -30, -45, -60];
+      const marks = usedW / dpr < 420 ? [-60, -30, -20, -12, -6, 0] : [-60, -45, -30, -20, -12, -6, -3, 0];
       b.font = `400 ${Math.round(11 * dpr)}px ${cssv('--font-num', 'system-ui, sans-serif')}`;
-      b.textAlign = 'left';
-      b.textBaseline = 'middle';
-      b.fillStyle = cssv('--text-faint', '#56647d');
-      const sx = xR + barW + Math.round(8 * dpr);
+      b.textBaseline = 'alphabetic';
+      b.fillStyle = cssv('--text-faint', '#59616c');
+      const ty = yR + barH + Math.round(15 * dpr);
       for (const m of marks) {
-        const y = top + usedH - dbToPos(m) * usedH;
-        const yy = Math.min(H - 6 * dpr, Math.max(6 * dpr, y));
-        b.fillText(m === 0 ? '0' : `−${Math.abs(m)}`, sx, yy);
+        const x = dbToPos(m) * usedW;
+        b.textAlign = m === -60 ? 'left' : m === 0 ? 'right' : 'center';
+        b.fillText(m === 0 ? '0' : `−${Math.abs(m)}`, x, ty);
+      }
+      // feine Striche an den Zonengrenzen
+      b.fillStyle = 'rgba(255,255,255,0.10)';
+      for (const m of [ZONE_AMBER, ZONE_RED]) {
+        const x = Math.round(dbToPos(m) * usedW);
+        b.fillRect(x, yR + barH + Math.round(3 * dpr), Math.max(1, Math.round(dpr)), Math.round(3 * dpr));
       }
 
-      // --- Füllung: klare Zonen wie am Pult (Türkis · Gold ab −12 dB · Rot ab −3 dB)
+      // --- Füllung: klare Zonen wie am Pult ---------------------------------
       const lit = document.createElement('canvas');
-      lit.width = barW; lit.height = usedH;
+      lit.width = usedW; lit.height = barH;
       const l = lit.getContext('2d');
-      const grad = l.createLinearGradient(0, usedH, 0, 0);
+      const grad = l.createLinearGradient(0, 0, usedW, 0);
       const at = (db) => Math.min(1, Math.max(0, dbToPos(db)));
-      const cG = cssv('--vu-mid', '#45b8ad');
-      const cA = cssv('--vu-warm', '#e6b15e');
+      const cG = cssv('--vu-mid', '#2bb3a1');
+      const cA = cssv('--vu-warm', '#e2a23b');
       const cR = cssv('--vu-hot', '#e5483e');
       grad.addColorStop(0, cG);
       grad.addColorStop(at(ZONE_AMBER), cG);
@@ -397,10 +397,10 @@
       grad.addColorStop(1, cR);
       l.fillStyle = grad;
       l.beginPath();
-      l.roundRect(0, 0, barW, usedH, radius);
+      l.roundRect(0, 0, usedW, barH, radius);
       l.fill();
 
-      this.holdColor = cssv('--vu-hold', '#fff6e6');
+      this.holdColor = cssv('--vu-hold', '#eef1f4');
       this.bg = bg;
       this.lit = lit;
       this.lastDrawKey = '';
@@ -458,31 +458,27 @@
       ctx.globalAlpha = 1;
       ctx.clearRect(0, 0, g.W, g.H);
       ctx.drawImage(this.bg, 0, 0);
-      const xs = [g.xL, g.xR];
-      const lineH = Math.max(2, Math.round(2 * g.dpr));
+      const ys = [g.yL, g.yR];
+      const lineW = Math.max(2, Math.round(2 * g.dpr));
       ctx.fillStyle = this.holdColor;
       for (let i = 0; i < 2; i++) {
         const [nPeak, nRms, nHold] = n[i];
-        const x = xs[i];
+        const y = ys[i];
         // RMS: volle Helligkeit
-        if (nRms > 0) this.blit(x, 0, nRms, 1);
-        // Peak oberhalb RMS: gedimmt
-        if (nPeak > nRms) this.blit(x, nRms, nPeak, 0.45);
-        // Spitzenwert-Halten: feine helle Linie
-        if (nHold > 2) {
-          const y = g.top + g.usedH - nHold;
-          ctx.fillRect(x + Math.round(2 * g.dpr), Math.max(g.top, y), g.barW - Math.round(4 * g.dpr), lineH);
-        }
+        if (nRms > 0) this.blit(y, 0, nRms, 1);
+        // Spitze oberhalb RMS: gedimmt
+        if (nPeak > nRms) this.blit(y, nRms, nPeak, 0.4);
+        // gehaltene Spitze: feiner heller Strich
+        if (nHold > 2) ctx.fillRect(Math.min(g.usedW - lineW, nHold - lineW), y, lineW, g.barH);
       }
     }
 
-    blit(x, fromSeg, toSeg, alpha) {
+    blit(y, fromSeg, toSeg, alpha) {
       const g = this.geo;
-      const sy = g.usedH - toSeg * g.pitch;
-      const sh = (toSeg - fromSeg) * g.pitch;
-      if (sh <= 0) return;
+      const w = toSeg - fromSeg;
+      if (w <= 0) return;
       this.ctx.globalAlpha = alpha;
-      this.ctx.drawImage(this.lit, 0, sy, g.barW, sh, x, g.top + sy, g.barW, sh);
+      this.ctx.drawImage(this.lit, fromSeg, 0, w, g.barH, fromSeg, y, w, g.barH);
       this.ctx.globalAlpha = 1;
     }
   }
@@ -626,7 +622,10 @@
     for (const t of Object.values(timers)) {
       let s = Math.floor(t.run ? t.base + (now - t.at) / 1000 : t.base);
       if (t.run && s < t.shown && t.shown - s <= 2) s = t.shown; // nie rückwärts zucken
-      if (s !== t.shown) { t.shown = s; setText(t.el, fmtDuration(s)); }
+      if (s !== t.shown) {
+        t.shown = s;
+        t.el.innerHTML = fmtDuration(s).replace(/:/g, '<span class="sep">:</span>');
+      }
     }
   }
 
@@ -715,17 +714,24 @@
     const panelState = ['offline', 'restarting'].includes(streamState) ? 'offline' : streamState;
     setData(el.streamPanel, 'state', panelState);
     setText(el.streamStateText, STREAM_TEXT[streamState] || streamState);
+    let since = '';
+    if (streamState === 'live' && st.seconds != null) {
+      const start = new Date(Date.now() - st.seconds * 1000);
+      since = `seit ${pad2(start.getHours())}:${pad2(start.getMinutes())}`;
+    }
+    setText($('streamSince'), since);
     el.silenceBadge.hidden = !(streamState === 'live' && st.signal_present === false && st.signal_absent);
     const timerSecs = st.state === 'live' || !sec || sec.stream.state !== 'live' ? st.seconds : sec.stream.seconds;
     syncTimer(timers.stream, timerSecs, streamState === 'live');
 
     const sb = el.streamBtn;
+    const targetNames = [S.servers?.selected, sec ? sec.selected : null].filter(Boolean);
     let variant = 'start'; let mode = 'tap'; let label = 'Live gehen';
-    let hint = 'Tippen zum Starten'; let ico = 'i-broadcast'; let disabled = !canAct;
+    let hint = targetNames.join(' + '); let ico = 'i-broadcast'; let disabled = !canAct;
     if (streamState === 'connecting') {
-      variant = 'cancel'; label = 'Abbrechen'; hint = 'Tippen zum Abbrechen'; ico = 'i-stop';
+      variant = 'cancel'; label = 'Abbrechen'; hint = 'verbinde …'; ico = 'i-stop';
     } else if (streamState === 'live') {
-      variant = 'stop'; mode = 'hold'; label = 'Sendung beenden'; hint = 'Halten zum Beenden'; ico = 'i-stop';
+      variant = 'stop'; mode = 'hold'; label = 'Sendung beenden'; hint = 'gedrückt halten'; ico = 'i-stop';
     } else if (streamState === 'disconnecting') {
       variant = 'stop'; label = 'Wird beendet …'; hint = ''; ico = 'i-stop'; disabled = true;
     } else if (!canAct && e.known && !e.reachable) {
@@ -897,7 +903,7 @@
     let text = ''; let tone = 'muted'; let title = '';
     if (b) {
       if (b.muted) { text = 'BUTT: Eingang stumm'; tone = 'error'; }
-      else { text = `BUTT ${fmtGain(b.total_db)} dB`; tone = b.total_db > 12 ? 'warn' : 'muted'; }
+      else { text = `davon in BUTT ${fmtGain(b.total_db)} dB${b.compressor ? ', Kompressor an' : ''}`; tone = b.total_db > 12 ? 'warn' : 'muted'; }
       const det = [`Gain-Regler ${fmtGain(b.master_db)} dB`];
       if (Math.abs(b.mixer_db) >= 0.05) det.push(`Mixer ${fmtGain(b.mixer_db)} dB`);
       if (b.compressor) det.push('Kompressor an');
