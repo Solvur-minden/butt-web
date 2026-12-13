@@ -33,6 +33,24 @@
   }
   if (params.get('kiosk') === '1') document.body.classList.add('kiosk');
 
+  // Große Bildschirme (z. B. PC mit 1920×1080): die Oberfläche wächst im Ganzen mit,
+  // damit sie aussieht wie am Pi-Display (1024×600) statt sich in die Breite zu ziehen.
+  // Schmale Bildschirme (Handy) bekommen stattdessen ihr eigenes, scrollbares Layout.
+  let uiZoom = 1;
+  function applyZoom() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const z = w > 900 ? Math.max(1, Math.min(w / 1024, h / 600)) : 1;
+    const rounded = Math.round(z * 100) / 100;
+    if (rounded === uiZoom) return false;
+    uiZoom = rounded;
+    const root = document.documentElement;
+    root.style.zoom = uiZoom === 1 ? '' : String(uiZoom);
+    root.style.setProperty('--zoom', String(uiZoom));
+    return true;
+  }
+  applyZoom();
+
 
   const nf0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -341,10 +359,14 @@
     }
 
     layout() {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Layout-Pixel messen; bei vergrößerter Oberfläche (CSS-Zoom) die Auflösung
+      // entsprechend erhöhen, damit Balken und Skala scharf bleiben.
+      const cw = Math.max(60, this.wrap.offsetWidth);
+      const chh = Math.max(40, this.wrap.offsetHeight);
       const rect = this.wrap.getBoundingClientRect();
-      const cw = Math.max(60, Math.round(rect.width));
-      const chh = Math.max(40, Math.round(rect.height));
+      const zoomed = rect.width > 0 ? rect.width / cw : 1;
+      const z = zoomed > 1.01 ? zoomed : 1;
+      const dpr = Math.min((window.devicePixelRatio || 1) * z, 4);
       this.canvas.width = Math.round(cw * dpr);
       this.canvas.height = Math.round(chh * dpr);
 
@@ -492,6 +514,7 @@
   }
 
   const meter = new VUMeter($('meter'), $('meterWrap'), [$('peakL'), $('peakR')], [$('clipL'), $('clipR')]);
+  window.addEventListener('resize', () => { if (applyZoom()) meter.layout(); });
   // Skala neu zeichnen, sobald die eingebettete Schrift geladen ist
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => meter.layout()).catch(() => {});
 
