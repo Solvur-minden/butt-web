@@ -199,6 +199,10 @@
   function bindAction(el, { duration = 900, onTap, onHold }) {
     let timer = null;
     let pointerId = null;
+    // Wer zum Halten gedrückt hat, darf beim Loslassen nichts antippen – auch wenn
+    // der Knopf inzwischen umgeschaltet hat (z. B. "Beenden" → "Live gehen").
+    let pressWasHold = false;
+    let blockTapUntil = 0;
     const isHold = () => el.dataset.mode === 'hold';
 
     const start = () => {
@@ -213,6 +217,7 @@
         el.classList.add('is-confirmed');
         setTimeout(() => el.classList.remove('is-confirmed'), 450);
         vibrate(35);
+        blockTapUntil = performance.now() + 1500;
         onHold?.();
       }, duration);
     };
@@ -225,6 +230,7 @@
     };
 
     el.addEventListener('pointerdown', (e) => {
+      pressWasHold = isHold();
       if (el.disabled || !isHold() || (e.pointerType === 'mouse' && e.button !== 0)) return;
       pointerId = e.pointerId;
       try { el.setPointerCapture(e.pointerId); } catch { /* egal */ }
@@ -238,7 +244,9 @@
     el.addEventListener('pointercancel', () => { pointerId = null; cancel(false); });
     el.addEventListener('lostpointercapture', () => { pointerId = null; cancel(false); });
     el.addEventListener('click', (e) => {
-      if (isHold()) { e.preventDefault(); return; }
+      const wasHold = pressWasHold;
+      pressWasHold = false;
+      if (isHold() || wasHold || performance.now() < blockTapUntil) { e.preventDefault(); return; }
       if (!el.disabled) onTap?.();
     });
     el.addEventListener('keydown', (e) => {
@@ -727,11 +735,12 @@
     const sb = el.streamBtn;
     const targetNames = [S.servers?.selected, sec ? sec.selected : null].filter(Boolean);
     let variant = 'start'; let mode = 'tap'; let label = 'Live gehen';
-    let hint = targetNames.join(' + '); let ico = 'i-broadcast'; let disabled = !canAct;
+    const targets = targetNames.join(' und ');
+    let hint = targets ? `Stream zu ${targets} starten` : 'Stream starten'; let ico = 'i-broadcast'; let disabled = !canAct;
     if (streamState === 'connecting') {
-      variant = 'cancel'; label = 'Abbrechen'; hint = 'verbinde …'; ico = 'i-stop';
+      variant = 'cancel'; label = 'Abbrechen'; hint = targets ? `Verbinde mit ${targets} …` : 'Verbinde …'; ico = 'i-stop';
     } else if (streamState === 'live') {
-      variant = 'stop'; mode = 'hold'; label = 'Sendung beenden'; hint = 'gedrückt halten'; ico = 'i-stop';
+      variant = 'stop'; mode = 'hold'; label = 'Sendung beenden'; hint = 'Zum Beenden gedrückt halten'; ico = 'i-stop';
     } else if (streamState === 'disconnecting') {
       variant = 'stop'; label = 'Wird beendet …'; hint = ''; ico = 'i-stop'; disabled = true;
     } else if (!canAct && e.known && !e.reachable) {

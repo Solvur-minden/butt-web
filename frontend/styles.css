@@ -244,30 +244,69 @@ input { font: inherit; }
 .tag-other { color: var(--amber); background: rgba(226, 162, 59, 0.12); }
 .server-item:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* Der große Knopf: hell zum Starten, rot während der Sendung */
+/* Der große Sendeknopf: hell zum Starten, rot während der Sendung */
 .btn.action {
-  --btn-bg: var(--ctl);
+  --btn-bg: linear-gradient(180deg, #f4f6f8, #e2e6eb);
   --btn-border: transparent;
   --btn-fg: #0e1116;
-  --fill: rgba(14, 17, 22, 0.14);
-  height: 64px;
+  --fill: rgba(14, 17, 22, 0.12);
+  --badge-bg: #0e1116;
+  --badge-fg: #eef1f4;
+  height: 96px;
   width: 100%;
   flex-direction: row;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 0 22px;
-  border-radius: 14px;
-  box-shadow: none;
-  font-size: 19px;
-  font-weight: 600;
+  justify-content: flex-start;
+  gap: 18px;
+  padding: 0 26px 0 18px;
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 10px 30px -18px rgba(0, 0, 0, 0.9);
+  text-align: left;
 }
 .btn.action:hover:not(:disabled) { filter: none; }
-.btn.action .btn-inner { gap: 12px; }
-.btn.action .btn-inner .ico { width: 22px; height: 22px; }
-.btn.action .btn-hint { font-size: 14px; font-weight: 500; opacity: 0.62; letter-spacing: 0; text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.btn.action[data-variant="stop"] { --btn-bg: var(--signal); --btn-fg: #fff; --fill: rgba(255, 255, 255, 0.24); }
-.btn.action[data-variant="stop"] .btn-hint { opacity: 0.8; }
-.btn.action[data-variant="cancel"] { --btn-bg: transparent; --btn-border: var(--amber); --btn-fg: var(--amber); border-width: 2px; }
+.btn.action:active:not(:disabled),
+.btn.action.is-pressed:not(:disabled) { transform: scale(0.992); }
+.btn.action .action-badge {
+  width: 60px;
+  height: 60px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  transition: background 200ms, color 200ms;
+}
+.action-badge .ico { width: 26px; height: 26px; grid-area: 1 / 1; }
+.action-spin { display: none; grid-area: 1 / 1; width: 26px; height: 26px; border-width: 2.5px; }
+.action-text { position: relative; z-index: 1; display: grid; gap: 3px; min-width: 0; }
+.action-title { font-size: 26px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.1; white-space: nowrap; }
+.action-sub { font-size: 15px; font-weight: 500; opacity: 0.6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.action-sub:empty { display: none; }
+
+/* Auf Sendung: rot, zum Beenden gedrückt halten – füllt sich von links */
+.btn.action[data-variant="stop"] {
+  --btn-bg: linear-gradient(180deg, #ea5148, #d83d33);
+  --btn-fg: #fff;
+  --fill: rgba(255, 255, 255, 0.2);
+  --badge-bg: rgba(255, 255, 255, 0.16);
+  --badge-fg: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 14px 34px -18px rgba(229, 72, 62, 0.8);
+}
+.btn.action[data-variant="stop"] .action-sub { opacity: 0.85; }
+.btn.action[data-variant="stop"] .action-badge .ico { width: 22px; height: 22px; }
+/* Verbinden: gelber Rahmen, Kreis dreht sich, Tippen bricht ab */
+.btn.action[data-variant="cancel"] {
+  --btn-bg: rgba(226, 162, 59, 0.06);
+  --btn-border: var(--amber);
+  --btn-fg: var(--text);
+  --badge-bg: transparent;
+  --badge-fg: var(--amber);
+  border-width: 2px;
+  box-shadow: none;
+}
+.btn.action[data-variant="cancel"] .action-badge { box-shadow: inset 0 0 0 2px rgba(226, 162, 59, 0.35); }
+.btn.action[data-variant="cancel"] .action-badge .ico { display: none; }
+.btn.action[data-variant="cancel"] .action-spin { display: block; }
 .btn.action:disabled { opacity: 0.38; }
 
 /* BUTT nicht erreichbar */
@@ -841,7 +880,9 @@ input { font: inherit; }
 @media (max-height: 560px) {
   :root { --gap: 10px; }
   .controls { gap: 12px; padding-top: 14px; }
-  .btn.action { height: 56px; }
+  .btn.action { height: 80px; }
+  .btn.action .action-badge { width: 50px; height: 50px; }
+  .action-title { font-size: 23px; }
 }
 
 /* ===================================================================== */

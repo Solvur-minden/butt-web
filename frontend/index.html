@@ -85,8 +85,14 @@
 
           <button class="btn action" id="streamBtn" type="button" data-variant="start" data-mode="tap">
             <span class="hold-fill" aria-hidden="true"></span>
-            <span class="btn-inner"><svg class="ico"><use href="#i-broadcast"/></svg><span id="streamBtnLabel">Live gehen</span></span>
-            <span class="btn-hint" id="streamBtnHint">Tippen zum Starten</span>
+            <span class="action-badge btn-inner" aria-hidden="true">
+              <svg class="ico"><use href="#i-broadcast"/></svg>
+              <span class="spinner action-spin"></span>
+            </span>
+            <span class="action-text">
+              <span class="action-title" id="streamBtnLabel">Live gehen</span>
+              <span class="action-sub" id="streamBtnHint"></span>
+            </span>
           </button>
         </div>
 
